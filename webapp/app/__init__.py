@@ -662,7 +662,7 @@ def syncToGoogleSheets(logonid):
             
             return 'You do not have permission to view this page'
         else:
-            syncLibrary(getconfig('MusicLibrarySheetKey'), 'key.json', session)
+            syncLibrary(getconfig('MusicLibrarySheetKey'), getconfig('MusicLibraryWorksheetID'), 'key.json', session)
             session.commit()
             
             flash(u'Sync Successful', 'success')

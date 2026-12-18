@@ -12,7 +12,7 @@ def updateRecord(record, data_dict):
         if (value != ''):
             setattr(record, key, value)
 
-def syncLibrary(google_sheet_id, google_account_key_name, session):
+def syncLibrary(google_sheet_id, google_worksheet_id, google_account_key_name, session):
 
     log('SYNCLIBRARY: Connecting to MusicLibrary google sheet')
     # Authenticate with Google Sheets using the service account key
@@ -24,7 +24,7 @@ def syncLibrary(google_sheet_id, google_account_key_name, session):
     sh = gc.open_by_key(google_sheet_id)
 
     # Select the first (and only) worksheet
-    worksheet = sh.get_worksheet(0)
+    worksheet = sh.get_worksheet_by_id(google_worksheet_id)
 
     log('SYNCLIBRARY: Connected to MusicLibrary google sheet')
 
@@ -60,7 +60,7 @@ def syncLibrary(google_sheet_id, google_account_key_name, session):
 
     log('SYNCLIBRARY: Exporting database to google sheet')
 
-    musics_data = session.query(music).order_by(music.id).all()
+    musics_data = session.query(music).order_by(music.musicid).all()
 
     # Clear existing data in the sheet
     worksheet.clear()

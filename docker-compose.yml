@@ -1,4 +1,8 @@
-version: '2'
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
 
 services:
   web1:
@@ -10,11 +14,12 @@ services:
     build:
       context: ./webapp
     working_dir: /app
-    command: gunicorn -w 4 -b :80 wsgi:app
+    command: gunicorn -w 4 -b :80 --access-logfile - --error-logfile - wsgi:app
     depends_on:
       - postgres
       #- nginx
-      - logspout
+    logging: *default-logging
+
   # Disabled for now, enable if you want redundant web back ends
   # web2:
   #   container_name: web2
@@ -22,36 +27,33 @@ services:
   #     - 127.0.0.1:8081:80
   #   restart: always
   #   env_file: ./config/.env
-  #   build: 
+  #   build:
   #     context: ./webapp
   #   working_dir: /usr/src/app
-  #   command: gunicorn -w 4 -b :80 app:app
+  #   command: gunicorn -w 4 -b :80 --access-logfile - --error-logfile - app:app
   #   depends_on:
   #     - postgres
   #     #- nginx
   #     - web1
-  #     - logspout
+  #   logging: *default-logging
+
   postgres:
     container_name: postgres
     restart: always
-    image: postgres:9.6.24-alpine3.15
+    image: postgres:16-alpine
     env_file: ./.env
-    depends_on:
-      - logspout
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    logging: *default-logging
+
   #nginx:
     #container_name: nginx
     #restart: always
-    #build: 
+    #build:
       #context: ./nginx
     #ports:
       #- 127.0.0.1:8080:80
-    #depends_on:
-      #- logspout
-  logspout:
-    container_name: logspout
-    image: gliderlabs/logspout:latest
-    restart: always
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-    command:
-      syslog+tls://logs${papertrailLogNumber}.papertrailapp.com:${papertrailPortNumber}
+    #logging: *default-logging
+
+volumes:
+  pgdata:

@@ -1,33 +1,80 @@
-<h1>MusicCampScheduler</h1>
-<p>Scheduler and dashboard applicaiton for a music camp.</p>
-<p>This app runs the music camp scheduler site. The original target audience for this site is around 100 people for a camp around 1 week long. The intended model for the music camp is that people are allocated into groups like orchestras, bands, quartets, etc over several periods in a day. People can mark themselves as "absent" at least one day in advance and will not be allocated  to groups in the session. People can also request groups by saying they'd like to play a piece of music, or generate a custom group with their own instrumentation. Once running, the website must be maintained by an adminstrator, and conductors to confirm groups and allocate players.</p>
-<p>A general how-to, using Heroku:</p>
-<ol>
-<li>Create a Heroku account </li>
-<li>Make a new web application and point it to this repository</li>
-<li>Create a postgresql instance on your Heroku account, and link this app to it, selecting the python interpreter</li>
-<li>Create environment variables in Heroku for each attribute in the top section config.xml.example, and edit their values to match your needs</li>
-<li>Make copies of and edit your own config.xml.example, campers.csv.example and musiclibrary.csv.example, remove the .example extensions from them, and fill them with your own camp information</li>
-<li>Start the app</li>
-<li>navigate to https://YourAppNameHere.herokuapp.com/YourAdminUUIDHere/setup/. Replacing your app name and the AdminUUID you configured in your environment variable into the URL.</li>
-<li>Upload your config.xml, and wait for the server to say success. If you get errors, check the log, you probably made a typo.</li>
-<li>Reapeat step 8, uploading campers.csv and musiclibrary.csv one by one. You should see "Success" after each upload.</li>
-<li>Go to https://YourAppNameHere.herokuapp.com/YourAdminUUIDHere/useradmin/. You should see all your users and you're good to go.</li>
-<li>Go to an admin user's dashboard (Not the Adminsitrator user, that user can only do database setup and nothing else) and make sure all the periods and configuration was successfully uploaded. Using the site as an admin is fairly intuitive, you create groups from scratch using the homepage "+Full Group", or go to the group scheduling page to automate scheduling for all user requests.</li>
-<li>Go back to the useradmin page and check everyone's boxes with the very top checkbox. Send email invites, and you should be all good. If you do this a few days before camp starts, it gives everyone a chance to upload any extra music they are bringing, and make a few group requests so you can schedule day 1.</li>
-</ol>
-<p>A general how-to, using Docker:</p>
-<ol>
-<li>Install Docker</li>
-<li>Pull this repo into a folder</li>
-<li>Create your own .env file with appropriate variables. You can use the .env.example file as a base.</li>
-<li>navigate to the root directory of this repo
-<li>run: 
-    <code>
-        LOGSPOUT_COMMAND="syslog+tls://logsN.papertrailapp.com:XXXXX"
-        docker-compose build
-        docker-compose up -d
-    </code>
-</li>
-<li>follow the directions from the above heroku example starting after "Start the app"</li>
-</ol>
+# MusicCampScheduler
+
+Scheduler and dashboard application for a music camp.
+
+This app runs the music camp scheduler site. The original target audience is around 100 people at a camp roughly one week long. The intended model is that people are allocated into groups (orchestras, bands, quartets, etc.) over several periods in a day. People can mark themselves as "absent" at least one day in advance and will not be allocated to groups in that session. People can also request groups by saying they'd like to play a piece of music, or generate a custom group with their own instrumentation. Once running, the website must be maintained by an administrator, and by conductors who confirm groups and allocate players.
+
+## Requirements
+
+- A server running **Ubuntu 24.04** that you can SSH into, with a sudo-capable user
+- A domain name whose DNS A record (and AAAA, if you use IPv6) points at the server
+- Ports 80 and 443 open to the internet (including any cloud firewall or security group)
+
+## Deployment
+
+### 1. Get the code
+
+```bash
+git clone <this-repo-url> MusicCampScheduler
+cd MusicCampScheduler
+```
+
+If `git` isn't installed yet, run `sudo apt-get install -y git` first.
+
+### 2. Install dependencies (Docker, Docker Compose, git)
+
+```bash
+chmod +x install-deps.sh setup-nginx.sh
+sudo ./install-deps.sh
+```
+
+Log out and back in afterwards so your user picks up the `docker` group, then `cd` back into the repo.
+
+### 3. Configure your environment
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env` and set a value for every variable, including the database password and your admin UUID. Keep the admin UUID private: it is part of the URL used to administer the site.
+
+### 4. Start the app
+
+```bash
+docker compose up -d --build
+```
+
+The app listens on `127.0.0.1:8080` only, so it is not yet reachable from the internet.
+
+### 5. Set up nginx and HTTPS
+
+```bash
+sudo ./setup-nginx.sh yourdomain.com you@example.com 8080
+```
+
+This installs nginx and certbot, proxies your domain to the app, obtains a Let's Encrypt certificate, redirects HTTP to HTTPS, and enables automatic certificate renewal. The final argument is the app's local port and defaults to `8080`.
+
+### Viewing logs
+
+```bash
+docker compose logs -f --tail=100 web1
+```
+
+Logs are rotated automatically by Docker, so they won't fill the disk.
+
+## First-time site setup
+
+1. Make copies of `config.xml.example`, `campers.csv.example` and `musiclibrary.csv.example`, remove the `.example` extensions, and fill them with your own camp information.
+2. Navigate to `https://yourdomain.com/YourAdminUUIDHere/setup/`, replacing the domain and the admin UUID you configured in `.env`.
+3. Upload your `config.xml` and wait for the server to say success. If you get errors, check the logs; you probably made a typo.
+4. Repeat step 3, uploading `campers.csv` and then `musiclibrary.csv`, one at a time. You should see "Success" after each upload.
+5. Go to `https://yourdomain.com/YourAdminUUIDHere/useradmin/`. You should see all your users.
+6. Log in to an admin user's dashboard (not the Administrator user, which can only do database setup and nothing else) and check that all the periods and configuration uploaded successfully. Using the site as an admin is fairly intuitive: create groups from scratch using the homepage "+Full Group" button, or go to the group scheduling page to automate scheduling for all user requests.
+7. Go back to the useradmin page and tick everyone's box using the very top checkbox. Send email invites and you should be all set. If you do this a few days before camp starts, it gives everyone a chance to upload any extra music they are bringing and make a few group requests, so you can schedule day 1.
+
+## Maintenance
+
+- **Update the app:** `git pull && docker compose up -d --build`
+- **Update security fixes for Postgres:** `docker compose pull && docker compose up -d`
+- **Certificate renewal** is automatic. Check it with `sudo certbot renew --dry-run`.
+- **Don't run `docker compose down -v`** unless you want to delete the database.

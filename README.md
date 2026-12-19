@@ -24,8 +24,8 @@ If `git` isn't installed yet, run `sudo apt-get install -y git` first.
 ### 2. Install dependencies (Docker, Docker Compose, git)
 
 ```bash
-chmod +x install-deps.sh setup-nginx.sh
-sudo ./install-deps.sh
+chmod +x scripts/install-deps.sh scripts/setup-nginx.sh
+sudo ./scripts/install-deps.sh
 ```
 
 Log out and back in afterwards so your user picks up the `docker` group, then `cd` back into the repo.
@@ -60,7 +60,7 @@ The app listens on `127.0.0.1:8080` only, so it is not yet reachable from the in
 ### 5. Set up nginx and HTTPS
 
 ```bash
-sudo ./setup-nginx.sh yourdomain.com you@example.com 8080
+sudo ./scripts/setup-nginx.sh yourdomain.com you@example.com 8080
 ```
 
 This installs nginx and certbot, proxies your domain to the app, obtains a Let's Encrypt certificate, redirects HTTP to HTTPS, and enables automatic certificate renewal. The final argument is the app's local port and defaults to `8080`.

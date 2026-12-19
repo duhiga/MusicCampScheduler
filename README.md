@@ -38,6 +38,17 @@ cp .env.example .env
 
 Edit `.env` and set a value for every variable, including the database password and your admin UUID. Keep the admin UUID private: it is part of the URL used to administer the site.
 
+Then place your `key.json` credentials file in the **repo root**, next to `docker-compose.yml`:
+
+```bash
+cp /path/to/your/key.json ./key.json
+chmod 600 key.json
+```
+
+- `docker-compose.yml` mounts it read-only into the app container at `/app/app/key.json`, so it is never baked into the Docker image.
+- The file **must exist before** you run `docker compose up`. If it doesn't, Docker creates an empty *directory* called `key.json` and the app fails to start. If that happens, run `docker compose down`, then `rm -rf key.json`, copy in the real file and start again.
+- `key.json` is listed in `.gitignore`, so it won't be committed. Never commit it.
+
 ### 4. Start the app
 
 ```bash
@@ -77,4 +88,5 @@ Logs are rotated automatically by Docker, so they won't fill the disk.
 - **Update the app:** `git pull && docker compose up -d --build`
 - **Update security fixes for Postgres:** `docker compose pull && docker compose up -d`
 - **Certificate renewal** is automatic. Check it with `sudo certbot renew --dry-run`.
+- **Rotate or replace `key.json`:** overwrite the file in the repo root, then run `docker compose restart web1`. No rebuild is needed.
 - **Don't run `docker compose down -v`** unless you want to delete the database.

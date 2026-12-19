@@ -22,6 +22,8 @@ services:
     depends_on:
       - postgres
     logging: *default-logging
+    environment:
+      PYTHONUNBUFFERED: "1"
 
   # Disabled for now, enable if you want redundant web back ends
   # web2:

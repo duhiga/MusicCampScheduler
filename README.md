@@ -73,6 +73,32 @@ docker compose logs -f --tail=100 web1
 
 Logs are rotated automatically by Docker, so they won't fill the disk.
 
+#### Viewing logs in your browser with Dozzle (optional)
+
+[Dozzle](https://dozzle.dev) is a small web UI with live log streaming, search, filtering and a dropdown to switch between containers. It is included in `docker-compose.yml` but does **not** start with the normal `docker compose up`.
+
+Start it only when you want to look at logs:
+
+```bash
+docker compose --profile tools up -d dozzle
+```
+
+Stop it when you're done:
+
+```bash
+docker compose --profile tools stop dozzle
+```
+
+Dozzle only listens on `127.0.0.1:9999` on the server, so you reach it through an SSH tunnel:
+
+- **VS Code Remote-SSH:** open the **Ports** tab. Port `9999` is usually detected automatically; if not, click "Forward a Port" and enter `9999`. Then open `http://localhost:9999` in your own browser.
+- **Plain SSH:** run `ssh -L 9999:127.0.0.1:9999 youruser@yourserver` on your own machine, then open `http://localhost:9999`.
+
+**Security notes:**
+
+- Dozzle has no login by default, and access to the Docker socket gives whoever can reach it control over the host. The localhost-only port binding is what keeps it private. **Never** change it to a public port (for example `9999:8080`) or put it behind your public nginx site.
+- Stop it when you're not using it, as shown above.
+
 ## First-time site setup
 
 1. Make copies of `config.xml.example`, `campers.csv.example` and `musiclibrary.csv.example`, remove the `.example` extensions, and fill them with your own camp information.

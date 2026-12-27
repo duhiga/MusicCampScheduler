@@ -348,3 +348,14 @@ However, delay the fade out process for 2.5 seconds */
     margin-left: 5px;
     margin-right: 5px;
 }
+
+/* Marks a group that hasn't been confirmed yet */
+.unconfirmed-badge {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 10px;
+    background-color: #ffc107;
+    color: #000;
+    font-size: 12px;
+    white-space: nowrap;
+}

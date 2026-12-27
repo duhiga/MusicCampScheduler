@@ -4,6 +4,8 @@ import untangle
 import time
 import datetime
 import csv
+import json
+import re
 from sqlalchemy import create_engine, Column, Integer, String, DateTime, ForeignKey, exists, Enum, types, UniqueConstraint, ForeignKeyConstraint, Text, func
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, relationship, aliased, sessionmaker, scoped_session
@@ -176,32 +178,91 @@ class group(Base):
             total = total + int(getattr(self,i))
         return int(total)
 
-    #returns a total number of players currently assigned to this group
-    @property
-    def totalallocatedplayers(self):
-        s = Session()
-        total = s.query(groupassignment).filter(groupassignment.groupid == self.groupid).count()
-        s.close()
-        return total
+    #returns everything about this group that is worth recording in its history, as it is in this session right now
+    def snapshot(self,session):
+        def number(value):
+            try:
+                return int(value or 0)
+            except ValueError:
+                return 0
+        session.flush()
+        thisperiod = session.query(period).filter(period.periodid == self.periodid).first() if self.periodid else None
+        thislocation = session.query(location).filter(location.locationid == self.locationid).first() if self.locationid else None
+        thismusic = session.query(music).filter(music.musicid == self.musicid).first() if self.musicid else None
+        players = session.query(user.userid, user.firstname, user.lastname, groupassignment.instrumentname).join(
+            groupassignment, groupassignment.userid == user.userid).filter(
+            groupassignment.groupid == self.groupid).order_by(user.firstname, user.lastname).all()
+        return {
+            'name': self.groupname or '',
+            'details': {
+                'Description': self.groupdescription or '',
+                'Period': '%s %s' % (thisperiod.starttime.strftime('%a %d %b'), thisperiod.periodname) if thisperiod else '',
+                'Location': thislocation.locationname if thislocation else '',
+                'Music': '%s - %s' % (thismusic.composer or 'Unknown', thismusic.musicname or 'Untitled') if thismusic else self.musicwritein or '',
+                'Status': self.status or '',
+                'Minimum level': str(number(self.minimumlevel) or 'Auto'),
+                'Maximum level': str(number(self.maximumlevel) or 'Auto'),
+                'Counts towards play totals': 'Yes' if number(self.ismusical) else 'No'
+            },
+            'chairs': {i: number(getattr(self,i)) for i in getconfig('Instruments').split(",")},
+            'players': {p.userid: ('%s %s' % (p.firstname or '', p.lastname or ''), p.instrumentname or '') for p in players}
+        }
 
-    #returns an array of instrument names that are contained in this group
-    @property
-    def instruments(self):
-        instrumentation = []
-        for i in getconfig('Instruments').split(","):
-            if getattr(self,i) > 0:
-                instrumentation.append(i)
-        return instrumentation
+    #adds an entry to this group's history. Doesn't commit, so the entry is only kept if the change it describes is.
+    #before is the snapshot from before the change, or None if the group is new. notes are extra lines to go at the top of the entry.
+    #thisuser is the person who made the change, or None if the app did it by itself. Nothing is added if there is nothing to say.
+    def addhistory(self,session,thisuser,before=None,notes=()):
+        after = self.snapshot(session)
+        lines = list(notes) + describechanges(before,after)
+        if not lines:
+            return
+        roster = {}
+        for name, instrumentname in after['players'].values():
+            roster.setdefault(instrumentname,[]).append(name)
+        session.add(grouplog(
+            groupid = self.groupid,
+            logtime = datetime.datetime.now(),
+            userid = thisuser.userid if thisuser is not None else None,
+            username = '%s %s' % (thisuser.firstname or '', thisuser.lastname or '') if thisuser is not None else None,
+            changes = json.dumps(lines),
+            players = json.dumps(roster)
+        ))
 
-    def addtolog(self,text):
-        now = datetime.datetime.now().strftime('%Y-%m-%d %H:%M') #get the time now and convert it to a string format
-        if self.log is None or self.log == '':
-            self.log = now + ';' + text
-        else:
-            self.log = self.log + ',' + now + ';' + text
+    #returns this group's history for display, newest first
+    def gethistory(self,session):
+        def when(time):
+            return time.strftime('%a %d %b, %H:%M' if time.year == datetime.datetime.now().year else '%a %d %b %Y, %H:%M')
+        history = []
+        for entry in session.query(grouplog).filter(grouplog.groupid == self.groupid).order_by(grouplog.grouplogid.desc()).all():
+            roster = json.loads(entry.players)
+            history.append({
+                'time': when(entry.logtime),
+                'user': entry.username or 'Automatic',
+                'changes': json.loads(entry.changes),
+                'players': [[i, roster[i]] for i in sorted(roster, key=lambda i: instrumentlist.index(i) if i in instrumentlist else len(instrumentlist))]
+            })
+        #entries from before the grouplogs table existed are all in one column, in the form "time;text,time;text"
+        for entry in reversed(re.split(r',(?=\d{4}-\d\d-\d\d \d\d:\d\d;)', self.log or '')):
+            time, separator, text = entry.partition(';')
+            if separator:
+                who = re.search(r' \((?:Requested )?by ([^()]*)\)$', text)
+                history.append({
+                    'time': when(datetime.datetime.strptime(time, '%Y-%m-%d %H:%M')),
+                    'user': who.group(1) if who else '',
+                    'changes': [text[:who.start()] if who else text],
+                    'players': None
+                })
+        return history
 
-    def getAverageLevel(self,session):
+    #assignments is an optional list of objects with a userid and instrumentname. If given, it is used in place of the players saved in the database
+    def getAverageLevel(self,session,assignments=None):
         debuglog('GETAVERAGELEVEL: Getting average level of group %s' % (self.groupid))
+        if assignments is not None:
+            if len(assignments) == 0:
+                return None
+            return session.query(func.avg(instrument.level)).filter(
+                or_(*[and_(instrument.userid == a.userid, instrument.instrumentname == a.instrumentname) for a in assignments])
+            ).scalar()
         levelob = session.query(
             func.avg(instrument.level
             ).label('averageLevel')
@@ -216,11 +277,11 @@ class group(Base):
         return levelob.averageLevel
 
     #this function obtains the minimum level that players will be filled automatically into a group, depending on if it's explicitly set, or has players already assigned
-    def getminlevel(self,session):
+    def getminlevel(self,session,assignments=None):
         debuglog('GETMINLEVEL: finding minimum level of group %s' % (self.groupid))
         #if the group is set to "auto", i.e. blank or 0, find the minimum level of all the players currently playing in the group
         if self.minimumlevel is None or self.minimumlevel == '' or self.minimumlevel == '0' or self.minimumlevel == 0:
-            averageLevel = self.getAverageLevel(session)
+            averageLevel = self.getAverageLevel(session,assignments)
             #if we find at least one player in this group, set the minimumlevel to be the average level rounded down
             if averageLevel is not None:
                 # if the average level equals the maximum level possible, it is full of people of maximum level. Set the minimum auto assignment level to be the maximum
@@ -241,11 +302,11 @@ class group(Base):
         return int(level)
 
     #this function obtains the max level, depending on if it's explicitly set, or has players already assigned
-    def getmaxlevel(self,session):
+    def getmaxlevel(self,session,assignments=None):
         debuglog('GETMAXLEVEL: finding maximum level of group %s' % (self.groupid))
         #if the group is set to "auto", i.e. blank or 0, find the minimum level of all the players currently playing in the group
         if self.maximumlevel is None or self.maximumlevel == '' or self.maximumlevel == '0' or self.maximumlevel == 0:
-            averageLevel = self.getAverageLevel(session)
+            averageLevel = self.getAverageLevel(session,assignments)
             #if we find at least one player in this group, set the minimumlevel to be the average level, rounded up
             if averageLevel is not None:
                 # the minimum level will be the average level rounded up
@@ -320,16 +381,6 @@ class group(Base):
             log('CHECKPLAYERCLASH: Found that group id:%s can fit into period id:%s' % (self.groupid,selectedperiod.periodid))
             return False
 
-    #adds a list of players to this group. The list must contain at least userids. Does not commit the group.
-    def addplayers(self,session,playerlist):
-        try:
-            log('ADDPLAYERS: Adding a list of players to group name:%s id:%s' % (self.groupname, self.groupid))
-            for player in playerlist:
-                self.addplayer(session,player,player.instrumentname)
-            log('ADDPLAYERS: Finished adding players to group')
-        except Exception as ex:
-            raise Exception(ex)
-
     def purgeoldplayers(self,session):
         log('GROUPPURGE: Purging old players from group name:%s id:%s' % (self.groupname,self.groupid))
         oldplayers = session.query(groupassignment
@@ -341,9 +392,45 @@ class group(Base):
                             user.isactive != 1
                             )
                         ).all()
-        for p in oldplayers:
-            session.delete(p)
+        if len(oldplayers) > 0:
+            before = self.snapshot(session)
+            for p in oldplayers:
+                session.delete(p)
+            self.addhistory(session,None,before,['Took out players who have left camp or are no longer active'])
         return False
+
+#compares two group snapshots and describes the differences in words. If there is no snapshot from before, the group is new
+def describechanges(before,after):
+    lines = []
+    isnew = before is None
+    if isnew:
+        before = {'name': '', 'details': {}, 'chairs': {}, 'players': {}}
+    elif before['name'] != after['name']:
+        lines.append('Renamed from "%s" to "%s"' % (before['name'], after['name']))
+    for key, new in after['details'].items():
+        old = before['details'].get(key,'')
+        #a new group's other details are just the defaults
+        if new == old or (isnew and key not in ('Period','Location','Music')):
+            continue
+        elif old == '':
+            lines.append('%s set to %s' % (key, new))
+        elif new == '':
+            lines.append('%s cleared (was %s)' % (key, old))
+        else:
+            lines.append('%s changed from %s to %s' % (key, old, new))
+    chairs = ['%s %s to %s' % (i, before['chairs'].get(i,0), n) for i, n in after['chairs'].items() if n != before['chairs'].get(i,0)]
+    if chairs and not isnew:
+        lines.append('Chairs changed: %s' % ', '.join(chairs))
+    added = ['%s (%s)' % p for u, p in after['players'].items() if u not in before['players']]
+    removed = ['%s (%s)' % p for u, p in before['players'].items() if u not in after['players']]
+    if added:
+        lines.append('Added %s' % ', '.join(added))
+    if removed:
+        lines.append('Removed %s' % ', '.join(removed))
+    for u, (name, instrumentname) in after['players'].items():
+        if u in before['players'] and before['players'][u][1] != instrumentname:
+            lines.append('Moved %s from %s to %s' % (name, before['players'][u][1], instrumentname))
+    return lines
 
 #gets a group object from a groupid
 def getgroup(session,groupid):
@@ -355,6 +442,18 @@ def getgroup(session,groupid):
             raise NotFoundError('Could not find group in database')
         else:
             return thisgroup
+
+#one entry in the history of a group. The name of the user is kept as well as their id, so that the history still makes sense if they're deleted
+class grouplog(Base):
+    __tablename__ = 'grouplogs'
+
+    grouplogid = Column(Integer, primary_key=True, unique=True)
+    groupid = Column(Integer, ForeignKey('groups.groupid', ondelete='CASCADE'), index=True)
+    logtime = Column(DateTime)
+    userid = Column(UUID, ForeignKey('users.userid', ondelete='SET NULL'))
+    username = Column(String)
+    changes = Column(Text)      #JSON list of sentences
+    players = Column(Text)      #JSON of who was in the group after the change: {instrument: [names]}
 
 class grouptemplate(Base):
     __tablename__ = 'grouptemplates'

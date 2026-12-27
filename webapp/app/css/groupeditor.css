@@ -1,0 +1,332 @@
+/* Group editor. Everything is prefixed with ge- so it can't affect other pages */
+.ge {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 380px;
+    gap: 20px;
+    padding: 12px 20px 20px;
+    max-width: 1400px;
+}
+.ge *, .ge-bar * {box-sizing: border-box;}
+.ge-sr {position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);}
+.ge input:not([type=checkbox]), .ge select {
+    font: inherit;
+    width: 100%;
+    min-height: 40px;
+    padding: 6px 10px;
+    border: 1px solid #bbb;
+    border-radius: 6px;
+    background: #fff;
+    color: #000;
+}
+.ge input.ge-invalid, .ge select.ge-invalid {border-color: #c00; box-shadow: 0 0 0 1px #c00;}
+.ge :focus-visible, .ge-bar :focus-visible {outline: 3px solid #1a73e8; outline-offset: 1px;}
+.ge-title input:not([type=checkbox]) {
+    font-size: 24px;
+    border-color: transparent;
+    padding-left: 6px;
+    margin-left: -6px;
+}
+.ge-title input:not([type=checkbox]):hover {border-color: #bbb;}
+.ge-title input.ge-invalid:not([type=checkbox]) {border-color: #c00;}
+.ge-card {border: 1px solid #ddd; border-radius: 8px; padding: 10px 14px; margin-top: 12px;}
+.ge-card summary {display: list-item; cursor: pointer; min-height: 28px; line-height: 28px;}
+#details_summary, #history_summary {color: #555; margin-left: 6px;}
+.ge-fields {display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 10px 0 6px;}
+.ge-fields label {color: #555; font-size: 14px;}
+.ge-fields input, .ge-fields select {font-size: 16px !important; margin-top: 3px;}
+.ge-wide {grid-column: span 2;}
+.ge-full {grid-column: 1 / -1;}
+#music_apply_row {align-self: end;}
+.ge-unschedule {display: flex; align-items: center; gap: 8px 12px; color: #555; font-size: 14px;}
+.ge-unschedule[hidden] {display: none;}
+.ge-hint {color: #8a4b00; font-size: 14px;}
+.ge-toolbar {display: flex; gap: 10px; margin: 16px 0 10px;}
+.ge-toolbar select {flex: 1 1 0; min-width: 0; max-width: 260px;}
+
+.ge-btn {
+    font: inherit;
+    min-height: 40px;
+    padding: 6px 14px;
+    border: 1px solid #bbb;
+    border-radius: 6px;
+    background: #fff;
+    color: #000;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.ge-btn:hover {background: #eee;}
+.ge-btn:disabled {opacity: .45; cursor: default;}
+.ge-icon {
+    width: 40px;
+    height: 40px;
+    flex: none;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: #555;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+}
+.ge-icon:hover {background: #ddd; color: #000;}
+
+/* the board: one row per instrument, with a chair for each player */
+.ge-section {
+    display: grid;
+    grid-template-columns: 230px minmax(0, 1fr);
+    gap: 10px;
+    padding: 8px 10px;
+    border-top: 1px solid #ddd;
+}
+.ge-section:last-child {border-bottom: 1px solid #ddd;}
+.ge-section-head {display: flex; align-items: center; height: 44px;}
+.ge-section-name {flex: 1; font-weight: bold; overflow: hidden; text-overflow: ellipsis;}
+.ge-count {min-width: 34px; text-align: center; color: #555; font-variant-numeric: tabular-nums;}
+.ge-chairs {display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px;}
+.ge-chair {
+    display: flex;
+    align-items: center;
+    height: 44px;
+    border: 1px solid #bbb;
+    border-radius: 8px;
+    background: #fff;
+    min-width: 0;
+}
+.ge-chair-main {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 100%;
+    min-width: 0;
+    padding: 0 0 0 8px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.ge-name {overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}
+.ge-chair.ge-empty {border-style: dashed; background: #fafafa; color: #666;}
+.ge-chair.ge-empty:hover {border-color: #000; color: #000;}
+.ge-chair.ge-active {border: 2px solid #000;}
+.ge-chair.ge-new {background: #fff3c4; border-color: #d9a400;}
+.ge-chair.ge-unavailable {background: #fde8e8; border-color: #c00;}
+.ge-warn {color: #c00; font-size: 12px; flex: none;}
+.ge-badge {
+    flex: none;
+    min-width: 28px;
+    padding: 2px 5px;
+    border-radius: 4px;
+    background: #333;
+    color: #fff;
+    font-size: 13px;
+    text-align: center;
+}
+.ge-blank {padding: 28px 16px; text-align: center; color: #555; border: 1px dashed #bbb; border-radius: 8px;}
+.ge-autofill {display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;}
+.ge-autofill select {width: auto !important;}
+.ge-check {display: flex; align-items: center; gap: 6px; min-height: 40px;}
+.ge-check input {width: 18px; height: 18px;}
+.ge-log ol {list-style: none; margin: 0; padding: 0;}
+.ge-log li {padding: 10px 0; border-top: 1px solid #ddd; overflow-wrap: anywhere;}
+.ge-log-meta {color: #555; font-size: 14px;}
+.ge-log details {margin-top: 2px; font-size: 14px;}
+.ge-log details summary {color: #555;}
+
+/* the player list: beside the board on wide screens, a bottom sheet on small ones */
+.ge-pool {
+    position: sticky;
+    top: 62px;
+    height: calc(100vh - 144px);
+    display: flex;
+    flex-direction: column;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    background: #fff;
+    overflow: hidden;
+}
+.ge-pool-head {padding: 10px 12px; border-bottom: 1px solid #ddd; background: #f6f6f6;}
+.ge-pool-title {display: flex; align-items: center; justify-content: space-between; min-height: 28px; margin-bottom: 6px;}
+.ge-pool-close {display: none;}
+.ge-pool-filters {display: flex; gap: 8px;}
+.ge-pool-filters > * {flex: 1 1 0; min-width: 0;}
+.ge-pool-list {flex: 1; overflow-y: auto; overscroll-behavior: contain;}
+.ge-player {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 48px;
+    padding: 5px 12px;
+    border: 0;
+    border-bottom: 1px solid #eee;
+    background: none;
+    color: #000;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.ge-player:hover {background: #f0f0f0;}
+.ge-player-text {flex: 1; min-width: 0;}
+.ge-player small {display: block; color: #666; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}
+.ge-player.ge-seated {color: #777;}
+.ge-player.ge-remove {color: #b00000;}
+.ge-elsewhere {cursor: default; padding-right: 8px; gap: 8px;}
+.ge-elsewhere[data-drag] {cursor: grab;}
+.ge-elsewhere .ge-player-text, .ge-elsewhere .ge-player-text small {color: #757575;}
+.ge-elsewhere .ge-player-text .ge-name {display: block;}
+.ge-elsewhere .ge-badge {background: #999;}
+.ge-tag {
+    flex: none;
+    max-width: 120px;
+    padding: 4px 8px;
+    border: 1px solid #ccc;
+    border-radius: 12px;
+    background: #eee;
+    color: #555;
+    font: inherit;
+    font-size: 12px;
+    white-space: nowrap;
+}
+button.ge-tag {cursor: pointer;}
+button.ge-tag:hover {border-color: #555; color: #000;}
+.ge-tag .ge-name {display: block;}
+.ge-swap {background: #fff; border-color: #333; color: #000;}
+.ge-elsewhere[data-drag] .ge-swap {cursor: grab;}
+.ge-swapped {color: #1a5fb4; flex: none; font-size: 13px;}
+.ge-info-title {display: block; font-size: 17px; overflow-wrap: anywhere;}
+.ge-info-meta {color: #555;}
+.ge-hint-box dl, .ge-dialog dl, .ge-log dl {display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 10px 0 0;}
+.ge-hint-box dt, .ge-dialog dt, .ge-log dt {color: #555;}
+.ge-hint-box dd, .ge-dialog dd, .ge-log dd {margin: 0;}
+.ge-hint-box {
+    position: fixed;
+    z-index: 70;
+    width: max-content;
+    max-width: min(340px, calc(100vw - 16px));
+    max-height: calc(100vh - 16px);
+    overflow: hidden;
+    padding: 12px 14px;
+    border: 1px solid #999;
+    border-radius: 8px;
+    background: #fff;
+    box-shadow: 0 6px 20px rgba(0,0,0,.25);
+    font-size: 14px;
+    pointer-events: none;
+}
+.ge-dialog {
+    width: min(420px, calc(100vw - 24px));
+    max-height: 80vh;
+    padding: 16px;
+    border: 0;
+    border-radius: 12px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.ge-dialog::backdrop {background: rgba(0,0,0,.5);}
+.ge-dialog-close {float: right; margin: -8px -8px 0 8px;}
+.ge-dialog .ge-primary {width: 100%; min-height: 44px; margin-top: 16px; white-space: normal;}
+.ge-dialog-list .ge-player {padding-left: 4px; padding-right: 4px;}
+.ge-pool-none {padding: 20px 12px; color: #555;}
+.ge-pool-remove {
+    display: none;
+    position: absolute;
+    inset: 0;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255,255,255,.93);
+    border: 3px dashed #b00000;
+    border-radius: 8px;
+    color: #b00000;
+}
+.ge-scrim {display: none;}
+
+/* dragging */
+[data-drag] {-webkit-touch-callout: none; -webkit-user-select: none; user-select: none;}
+.ge-ghost {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    max-width: 240px;
+    padding: 0 12px 0 8px;
+    border-radius: 8px;
+    background: #fff;
+    box-shadow: 0 6px 20px rgba(0,0,0,.35);
+    pointer-events: none;
+}
+body.ge-dragging {cursor: grabbing; -webkit-user-select: none; user-select: none;}
+body.ge-dragging .ge * {cursor: grabbing;}
+body.ge-dragging .ge-section:not(.ge-can-drop) {opacity: .35;}
+body.ge-dragging-seat .ge-pool-remove {display: flex;}
+.ge-section.ge-over {background: #e8f0fe;}
+.ge-chair.ge-can-swap {outline: 2px dashed #1a73e8; outline-offset: 1px;}
+.ge-chair.ge-over {outline: 3px solid #1a73e8;}
+.ge-drag-source {opacity: .4;}
+
+/* the action bar */
+.ge-bar {position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; background: #000; color: #fff;}
+.ge-bar-row {display: flex; align-items: center; gap: 8px; padding: 9px 20px;}
+.ge-status {flex: 1; min-width: 0;}
+.ge-progress {height: 4px; background: #444;}
+.ge-progress span {display: block; height: 100%; width: 0; background: #ffc107; transition: width .2s;}
+.ge-dark {background: #333; border-color: #555; color: #fff;}
+.ge-dark:hover:not(:disabled) {background: #555;}
+.ge-primary {background: #ffc107; border-color: #ffc107; color: #000;}
+.ge-primary:hover:not(:disabled) {background: #ffd351;}
+#toast {z-index: 60; bottom: 76px; max-width: calc(100vw - 32px); animation: none; margin-left: 0; transform: translateX(-50%); width: max-content; border-radius: 6px;}
+#toast.show {animation: none;}
+
+@media (min-width: 993px) {
+    .ge-bar {left: 250px;}
+}
+@media (max-width: 1100px) {
+    .ge {display: block; padding: 8px 12px 60px;}
+    .ge-pool {
+        position: fixed;
+        z-index: 50;
+        inset: auto 0 0 0;
+        height: 75vh;
+        height: 75dvh;
+        max-width: 640px;
+        margin: 0 auto;
+        border-radius: 14px 14px 0 0;
+        visibility: hidden;
+        transform: translateY(100%);
+        transition: transform .2s, visibility .2s;
+    }
+    .ge-pool-close {display: block;}
+    .ge-tag {min-height: 40px; border-radius: 20px; padding: 4px 10px;}
+    span.ge-tag {line-height: 30px;}
+    .ge-pool-open .ge-pool {visibility: visible; transform: none;}
+    .ge-pool-open .ge-scrim {display: block; position: fixed; inset: 0; z-index: 49; background: rgba(0,0,0,.5);}
+    body.ge-dragging-seat .ge-pool-remove {display: none;}
+}
+@media (max-width: 800px) {
+    .ge-fields {grid-template-columns: repeat(2, minmax(0, 1fr));}
+}
+@media (max-width: 600px) {
+    .ge-title input:not([type=checkbox]) {font-size: 21px;}
+    .ge-section {grid-template-columns: 1fr; gap: 4px; padding: 6px 0 12px;}
+    .ge-chairs {grid-template-columns: 1fr 1fr;}
+    .ge-chair-main {gap: 6px; padding-left: 6px;}
+    .ge-chair .ge-icon {width: 34px;}
+    .ge-chair {font-size: 14px;}
+    .ge-bar-row {flex-wrap: wrap; padding: 6px 12px 9px; gap: 6px 8px;}
+    .ge-status {flex: 1 0 100%; font-size: 14px;}
+    .ge-long {display: none;}
+    .ge-bar .ge-btn {min-height: 44px; flex: 1 1 auto; padding: 6px 10px;}
+    .ge-bar #undo {flex: 0 0 44px;}
+    #toast {bottom: 104px;}
+    .ge-tag {max-width: 105px;}
+}
+@media (prefers-reduced-motion: reduce) {
+    .ge-pool, .ge-progress span {transition: none;}
+}

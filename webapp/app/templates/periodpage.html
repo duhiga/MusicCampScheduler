@@ -9,7 +9,7 @@
             {% else %}
             $(".tablesorter").tablesorter({
                 emptyTo: 'bottom',
-                sortList: [[3, 1], [1, 0], [0, 0]],
+                sortList: [[3, 1], [2, 1], [1, 0], [0, 0]],
                 headers: {
                     1: {
                         sorter: 'scoreorder',
@@ -122,15 +122,25 @@
                 <tr>
                     <td>{{ p.firstname }} {{ p.lastname }}</td>
                     {% if thisperiod.meal == 1 %}
-                        <td>Age</td>
-                        <td>Diet</td>
+                        <td>{{ p.agecategory }}</td>
+                        <td>{{ p.dietaryrequirements }}</td>
                     {% else %}
                         <td>{{ p.instrumentname }}</td>
-                        <td><a href="/user/{{ thisuser.logonid }}/group/{{ p.groupid }}/">{{ p.groupname }}</a></td>
-                        <td>{{ p.locationname }}</td>
+                        <td><a href="/user/{{ thisuser.logonid }}/group/{{ p.groupid }}/">{{ p.groupname }}</a>{% if p.status != 'Confirmed' %} <span class="unconfirmed-badge">Unconfirmed</span>{% endif %}</td>
+                        <td>{{ p.locationname or '' }}</td>
                     {% endif %}
                 </tr>
                 {% endfor %}
+                {% if thisperiod.meal != 1 %}
+                {% for g in emptygroups %}
+                <tr>
+                    <td><i>No players yet</i></td>
+                    <td></td>
+                    <td><a href="/user/{{ thisuser.logonid }}/group/{{ g.groupid }}/">{{ g.groupname or 'Unnamed group' }}</a>{% if g.status != 'Confirmed' %} <span class="unconfirmed-badge">Unconfirmed</span>{% endif %}</td>
+                    <td>{{ g.locationname or '' }}</td>
+                </tr>
+                {% endfor %}
+                {% endif %}
                 {% for p in unallocatedplayers %}
                 <tr>
                     <td>{{ p.firstname }} {{ p.lastname }}</td>

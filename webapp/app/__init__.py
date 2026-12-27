@@ -33,6 +33,8 @@ app.config['ALLOWED_EXTENSIONS'] = set(['txt', 'pdf', 'png', 'jpg', 'jpeg', 'gif
 app.secret_key = getconfig('SecretKey')
 Session = scoped_session(sessionmaker(bind=engine))
 
+#give the database connection back at the end of every request. Without this, requests hold on to connections until none are left
+@app.teardown_appcontext
 def shutdown_session(exception=None):
     Session.remove()
 
@@ -338,93 +340,58 @@ def editgroup(logonid,groupid,periodid=None):
             else:
                 selectedperiod = currentperiod
             thislocation = session.query(location).join(group).filter(group.groupid == groupid).first()
-            #gets the list of players playing in the given group
-            thisgroupplayers = session.query(user.userid, user.firstname, user.lastname, groupassignment.instrumentname).join(groupassignment).join(group).\
-                                    filter(group.groupid == thisgroup.groupid).order_by(groupassignment.instrumentname).all()
-            thisgroupplayers_serialized = []
-            for p in thisgroupplayers:
-                    thisgroupplayers_serialized.append({'userid': p.userid, 'firstname': p.firstname, 'lastname': p.lastname,
-                    'instrumentname': p.instrumentname})
-            
-            if selectedperiod is not None:
-                #Finds all players who are already playing in this period (except in this specific group)
-                playersPlayingInPeriod = session.query(user.userid).join(groupassignment).join(group).filter(group.groupid != thisgroup.groupid).filter(group.periodid == selectedperiod.periodid)
-                #finds all players who are available to play in this group (they aren't already playing in other groups)
-                playersdump = session.query(user.userid,user.firstname,user.lastname,user.agecategory,instrument.instrumentname,instrument.level,instrument.isprimary).\
-                            join(instrument, instrument.userid == user.userid).filter(~user.userid.in_(playersPlayingInPeriod), user.isactive == 1, user.arrival <= selectedperiod.starttime, user.departure >= selectedperiod.endtime, instrument.isactive == 1)
-            else:
-                playersdump = session.query(user.userid,user.firstname,user.lastname,user.agecategory,instrument.instrumentname,instrument.level,instrument.isprimary).\
-                            join(instrument, instrument.userid == user.userid).filter(user.isactive == 1, instrument.isactive == 1)
-            
-            #if this group has music selected, get the playcounts for the music for each potential player to show to the user
-            if thisgroup.musicid is not None:
-                # get a count of the amount of times that each potential player has played in this group
-                musiccounts_subquery = session.query(
-                    user.userid.label('musiccounts_userid'),
-                    func.count(user.userid).label("musiccount")
-                ).group_by(
-                    user.userid
-                ).outerjoin(groupassignment, groupassignment.userid == user.userid
-                            ).outerjoin(group, group.groupid == groupassignment.groupid
-                                        ).outerjoin(instrument, and_(groupassignment.instrumentname == instrument.instrumentname, user.userid == instrument.userid)
-                                                    ).filter(
-                    group.ismusical == 1,
-                    group.periodid != None,
-                    group.groupid != thisgroup.groupid,
-                    # grab all groups that share a musicid with this group
-                    group.musicid == thisgroup.musicid
-                ).subquery()
-                playersdump = playersdump.outerjoin(musiccounts_subquery, musiccounts_subquery.c.musiccounts_userid == user.userid).add_columns(musiccounts_subquery.c.musiccount)
-            
-            playersdump = playersdump.all()
-            
-            playersdump_serialized = []
-            for p in playersdump:
-                playersdump_serialized.append({'userid': p.userid, 'firstname': p.firstname, 'lastname': p.lastname,
-                    'agecategory': p.agecategory, 'instrumentname': p.instrumentname, 'level': p.level, 'isprimary': p.isprimary, 'musiccount': p.musiccount if hasattr(p, 'musiccount') else 0})
+            #gets the list of players playing in the given group, along with their level on the instrument they're playing
+            thisgroupplayers = session.query(user.userid, user.firstname, user.lastname, user.agecategory, groupassignment.instrumentname, instrument.level, instrument.isprimary
+                                ).join(groupassignment, groupassignment.userid == user.userid
+                                ).outerjoin(instrument, and_(instrument.userid == user.userid, instrument.instrumentname == groupassignment.instrumentname)
+                                ).filter(groupassignment.groupid == thisgroup.groupid).order_by(groupassignment.groupassignmentid).all()
+            instruments = getconfig('Instruments').split(",")
 
-            #Get a list of the available music not being used in the period selected
-            if selectedperiod is not None:
-                musics_used_query = session.query(music.musicid).join(group).join(period).filter(period.periodid == selectedperiod.periodid, group.groupid != thisgroup.groupid)
-                musics = session.query(music).filter(~music.musicid.in_(musics_used_query), music.isactive == 1).all()
-            else:
-                musics = session.query(music).filter(music.isactive == 1).order_by(music.composer).all()
-            musics_serialized = [i.serialize for i in musics]
-
-            #get a list of the locations not being used in this period
-            if selectedperiod is not None:
-                locations_used_query = session.query(location.locationid).join(group).join(period).filter(period.periodid == selectedperiod.periodid, group.groupid != thisgroup.groupid, location.locationname != 'None')
-                locations = session.query(location).filter(~location.locationid.in_(locations_used_query)).all()
-            else:
-                locations = session.query(location).all()
-            debuglog('GROUPEDIT: This groups status is %s' % thisgroup.status)
-
-            #find all group templates to show in a dropdown
-            grouptemplates = session.query(grouptemplate).all()
-            grouptemplates_serialized = [i.serialize for i in grouptemplates]
+            #everything the editor's javascript needs to draw the group
+            editordata = {
+                'instruments': instruments,
+                'maximumlevel': int(getconfig('MaximumLevel')),
+                'counts': {i: int(getattr(thisgroup,i) or 0) for i in instruments},
+                'groupplayers': [{
+                    'userid': p.userid,
+                    'name': '%s %s' % (p.firstname or '', p.lastname or ''),
+                    'agecategory': p.agecategory or '',
+                    'instrumentname': p.instrumentname,
+                    'level': p.level,
+                    'isprimary': p.isprimary
+                } for p in thisgroupplayers],
+                'templates': [{
+                    'name': t.grouptemplatename,
+                    'minimumlevel': t.minimumlevel or 0,
+                    'maximumlevel': t.maximumlevel or 0,
+                    'locationid': t.defaultlocationid,
+                    'instruments': {i: int(getattr(t,i) or 0) for i in instruments}
+                } for t in session.query(grouptemplate).order_by(grouptemplate.grouptemplatename).all()],
+                'options': geteditoroptions(session,thisgroup,selectedperiod,thisgroup.musicid),
+                'musicid': thisgroup.musicid,
+                'locationid': thisgroup.locationid,
+                #a group without a period is offered the first one that suits it, which isn't saved until the user saves the group
+                'suggestedperiodid': selectedperiod.periodid if currentperiod is None and selectedperiod is not None else None,
+                #a group that has already played stays in its period, so that everyone's play totals are kept
+                'history': thisgroup.gethistory(session) if groupid is not None else [],
+                'started': currentperiod is not None and currentperiod.starttime < datetime.datetime.now()
+            }
+            thismusic = getmusic(session,thisgroup.musicid)
+            editordata['musicname'] = '%s - %s' % (thismusic.composer or 'Unknown', thismusic.musicname or 'Untitled') if thismusic else ''
+            editordata['locationname'] = thislocation.locationname if thislocation else ''
+            #the period being edited is always offered, even if someone in the group can't make it
+            if selectedperiod is not None and selectedperiod not in periods:
+                periods.append(selectedperiod)
+                periods.sort(key=lambda p: p.starttime)
 
             template = render_template('editgroup.html', \
-                                currentperiod=currentperiod, \
                                 selectedperiod=selectedperiod, \
-                                campname=getconfig('Name'), favicon=getconfig('Favicon_URL'), instrumentlist=getconfig('Instruments').split(","), supportemailaddress=getconfig('SupportEmailAddress'), \
+                                campname=getconfig('Name'), favicon=getconfig('Favicon_URL'), instrumentlist=instruments, supportemailaddress=getconfig('SupportEmailAddress'), \
                                 thisgroup=thisgroup, \
-                                thisgroupplayers=thisgroupplayers, \
                                 thisuser=thisuser, \
                                 periods=periods, \
-                                thislocation=thislocation, \
-                                locations=locations, \
-                                playersdump=playersdump, \
-                                playersdump_serialized=playersdump_serialized, \
-                                thisgroupplayers_serialized=thisgroupplayers_serialized, \
                                 maximumlevel=int(getconfig('MaximumLevel')), \
-                                grouptemplates=grouptemplates, \
-                                grouptemplates_serialized=grouptemplates_serialized, \
-                                musics=musics, \
-                                musics_serialized=musics_serialized, \
-                                thismusic=getmusic(session,thisgroup.musicid), \
-                                instrumentlist_string=getconfig('Instruments'), \
-                                groupmin=thisgroup.getminlevel(session), \
-                                groupmax=thisgroup.getmaxlevel(session), \
+                                editordata=editordata, \
                                 requestor=requestor, \
                                 )
             
@@ -445,40 +412,57 @@ def editgroup(logonid,groupid,periodid=None):
         if request.method == 'POST':
             #format the packet received from the server as JSON
             content = request.json
+            #swaps with other groups are saved separately from this group's attributes
+            moves = content.pop('moves', None) or []
             if content['groupname'] == '' or content['groupname'] == 'null' or content['groupname'] is None:
-                raise Exception('You must give this group a name before saving or autofilling.')
+                raise Exception('You must give this group a name before saving.')
             if content['periodid'] != '' and content['periodid'] != 'null' and content['periodid'] is not None:
-                thisperiod = session.query(period).filter(period.periodid == content['periodid']).first()
+                thisperiod = getperiod(session,content['periodid'])
             else:
-                raise Exception('Could not find a period with the selected id. Refresh the page and try again.')
+                #a group without a period isn't scheduled yet. It keeps its players, but there is nothing for them to clash with
+                thisperiod = None
+                if moves:
+                    raise ValidationError('Players can only be swapped with another group in the same period.')
+            #remember what the group was like, so that the changes can be written to its history
+            before = thisgroup.snapshot(session) if groupid is not None else None
             thisgroupassignments = session.query(groupassignment).filter(groupassignment.groupid == thisgroup.groupid).all()
             for a in thisgroupassignments:
                 session.delete(a)
 
             #add the content in the packet to this group's attributes
             for key,value in content.items():
-                if (value is None or value == 'null' or value == '') and key != 'primary_only':
+                if value is None or value == 'null' or value == '':
                     debuglog('Setting %s to be NULL' % (key))
                     setattr(thisgroup,key,None)
-                elif key != 'primary_only':
+                else:
                     debuglog('Setting %s to be %s' % (key, value))
                     setattr(thisgroup,key,value)
             if groupid == None:
                 session.add(thisgroup)
                 thisgroup.requesttime = datetime.datetime.now()
-                session.commit()
+                #flush rather than commit: this gives us a groupid, but nothing is left behind if one of the checks below fails
+                session.flush()
 
-            if content['locationid'] is not None and content['locationid'] != '':
-                location_clash = session.query(location.locationname, group.groupid).join(group).join(period).filter(period.periodid == thisperiod.periodid, location.locationid == content['locationid'], group.groupid != thisgroup.groupid).first()
+            if thisperiod is not None and content['locationid'] is not None and content['locationid'] != '':
+                location_clash = session.query(location.locationname, group.groupid).join(group).join(period).filter(period.periodid == thisperiod.periodid, location.locationid == content['locationid'], location.locationname != 'None', group.groupid != thisgroup.groupid).first()
                 if location_clash is not None:
                     debuglog('Group %s is already using this location %s' % (location_clash.groupid, location_clash.locationname))
                     raise Exception('This location is already being used at this time. Select another.')
 
-            if content['musicid'] != '' and content['musicid'] != 'null' and content['musicid'] is not None:
+            if thisperiod is not None and content['musicid'] != '' and content['musicid'] != 'null' and content['musicid'] is not None:
                 music_clash = session.query(music.musicname, music.composer, group.groupid).join(group).join(period).filter(period.periodid == thisperiod.periodid, music.musicid == content['musicid'], group.groupid != thisgroup.groupid).first()
                 if music_clash is not None:
                     debuglog('Group %s is already using this music %s %s' % (music_clash.groupid, music_clash.composer, music_clash.musicname))
                     raise Exception('This music is already being used at this time. You cannot schedule in this period.')
+
+            #move players in and out of other groups first, so that the clash checks below see where everyone ends up
+            swappedgroups = applymoves(session,thisgroup,thisperiod,thisuser,moves)
+            historynotes = ['Created the group'] if groupid is None else []
+            if swappedgroups:
+                historynotes.append('Swapped players with %s' % ', '.join([g.groupname or 'another group' for g in swappedgroups]))
+            movedaway = [m['userid'] for m in moves if m['to']]
+            if any(p['userid'] in movedaway for p in content['objects']):
+                raise ValidationError('Somebody has been swapped into another group but is still in this one.')
 
             foundfilled = False
             for p in content['objects']:
@@ -486,7 +470,9 @@ def editgroup(logonid,groupid,periodid=None):
                     foundfilled = True
                     playeruser = session.query(user).filter(user.userid == p['userid']).first()
                     #if the player is already playing in something, we have a clash and we have to exit completely. This may happen if multiple people are creating groups at the same time.
-                    currentassignment = session.query(groupassignment.instrumentname, group.groupname, group.groupid).join(group).filter(groupassignment.userid == p['userid']).filter(group.periodid == thisperiod.periodid).first()
+                    currentassignment = None
+                    if thisperiod is not None:
+                        currentassignment = session.query(groupassignment.instrumentname, group.groupname, group.groupid).join(group).filter(groupassignment.userid == p['userid']).filter(group.periodid == thisperiod.periodid).first()
                     if currentassignment is not None:
                         #if the player is already playing in something, we have a clash and we have to exit completely. This may happen if multiple people are creating groups at the same time.
                         if currentassignment.groupid != thisgroup.groupid:
@@ -497,7 +483,7 @@ def editgroup(logonid,groupid,periodid=None):
                         raise Exception('Could not find one of your selected players in the database. Please refresh the page and try again.')
                     else:
                         #if the player is inactive or not attending camp at this time, they should never have been shown to the admin and chosen - this could happen if they were set to inactive while the admin had the page open
-                        if playeruser.isactive != 1 or playeruser.arrival > thisperiod.starttime or playeruser.departure < thisperiod.endtime:
+                        if playeruser.isactive != 1 or (thisperiod is not None and (playeruser.arrival > thisperiod.starttime or playeruser.departure < thisperiod.endtime)):
                             raise Exception('The user %s %s is set to inactive and they cannot be assigned. Refresh the page and try again with a different user.' % (playeruser.firstname, playeruser.lastname))
                         else:
                             playergroupassignment = groupassignment(userid = playeruser.userid, groupid = thisgroup.groupid, instrumentname = p['instrumentname'])
@@ -510,38 +496,23 @@ def editgroup(logonid,groupid,periodid=None):
                     ):
                 raise Exception('Confirmed groups must have a name, assigned period, assigned location and no empty player slots.')
 
-            if content['submittype'] == 'autofill':
-                debuglog('GROUPEDIT: User selected to autofill the group')
-                debuglog('GROUPEDIT: Primary_only switch set to %s' % content['primary_only'])
-                if content['periodid'] == '' or content['periodid'] is None:
-                    raise Exception('You must select a period before autofilling')
-                else:
-                    if thisperiod is not None:
-                        #get the optimal list of players to be filled into this group
-                        final_list = autofill(session,thisgroup,thisperiod,int(content['primary_only']))
-                        #create group assignments for each player in the final_list
-                        thisgroup.addplayers(session,final_list)
-
             #Check for empty instrument slots if group is set to confirmed - if there are empties we have to switch it back to queued
             if thisgroup.status == 'Confirmed':
-                for i in getconfig('Instruments').split(","):
-                    debuglog('This group has a required %s number of %s and an assigned %s.' % (i, getattr(thisgroup,i), session.query(user).join(groupassignment).filter(groupassignment.groupid == thisgroup.groupid, groupassignment.instrumentname == i).count()))
-                    if thisgroup.locationid is None or thisgroup.locationid == '' or thisgroup.totalinstrumentation != thisgroup.totalallocatedplayers:
-                        thisgroup.status = 'Queued'
-                        session.merge(thisgroup)
-                        session.commit()
-                        url = '/user/' + str(thisuser.logonid) + '/group/' + str(thisgroup.groupid) + '/edit/'
-                        
-                        flash(u'Changes Partially Saved','message')
-                        return jsonify(message = 'Your group is not confirmed because there are empty instrument slots or your location is blank. Your other changes have been saved.', url = url)
-            thisgroup.version += 1
+                #count using this session, so that the players being saved right now are included
+                allocatedplayers = session.query(groupassignment).filter(groupassignment.groupid == thisgroup.groupid).count()
+                debuglog('This group requires %s players and has %s assigned.' % (thisgroup.totalinstrumentation, allocatedplayers))
+                if thisgroup.totalinstrumentation != allocatedplayers:
+                    thisgroup.status = 'Queued'
+                    thisgroup.version = (thisgroup.version or 0) + 1
+                    thisgroup.addhistory(session,thisuser,before,historynotes)
+                    session.commit()
+                    url = '/user/' + str(thisuser.logonid) + '/group/' + str(thisgroup.groupid) + '/edit/'
+                    return jsonify(message = 'Your changes are saved, but the group is still queued because it has empty chairs. Fill or remove them to confirm it.', url = url, saved = True, status = thisgroup.status, version = thisgroup.version, history = thisgroup.gethistory(session))
+            thisgroup.version = (thisgroup.version or 0) + 1
+            thisgroup.addhistory(session,thisuser,before,historynotes)
             session.merge(thisgroup)
             session.commit()
-            if content['submittype'] == 'autofill':
-                url = '/user/' + str(thisuser.logonid) + '/group/' + str(thisgroup.groupid) + '/edit/'
-                message = 'none'
-                flash(u'Autofill Completed','message')
-            elif content['submittype'] == 'save':
+            if content['submittype'] == 'save':
                 if groupid == None:
                     url = '/user/' + str(thisuser.logonid) + '/group/' + str(thisgroup.groupid) + '/edit/'
                 else:
@@ -555,7 +526,7 @@ def editgroup(logonid,groupid,periodid=None):
                 else:
                     flash(u'Changes Saved','success')
             
-            return jsonify(message = message, url = url)
+            return jsonify(message = message, url = url, saved = True, status = thisgroup.status, version = thisgroup.version, history = thisgroup.gethistory(session))
     
     except Exception as ex:
         handle_exception(request.method, thisuser.firstname, thisuser.lastname, ex)
@@ -570,6 +541,67 @@ def editgroup(logonid,groupid,periodid=None):
 @app.route('/user/<logonid>/group/<groupid>/period/<periodid>/edit/', methods=['GET', 'POST', 'DELETE'])
 def editgroupperiod(logonid,groupid,periodid):
     return editgroup(logonid,groupid,periodid)
+
+#Used by the group editor to see what's available when the user picks a different period or piece of music. Doesn't save anything.
+@app.route('/user/<logonid>/group/<groupid>/editoroptions/')
+def editgroupoptions(logonid,groupid):
+    session = Session()
+    try:
+        thisuser = getuser(session,logonid,True)
+    except Exception as ex:
+        return jsonify(message = str(ex))
+    try:
+        if thisuser.isadmin != 1:
+            raise Exception('You do not have permission to do this')
+        thisgroup = group() if groupid == 'new' else getgroup(session,groupid)
+        thisperiod = getperiod(session,request.args.get('periodid') or None)
+        return jsonify(message = 'none', options = geteditoroptions(session,thisgroup,thisperiod,request.args.get('musicid') or None))
+    except Exception as ex:
+        handle_exception(request.method, thisuser.firstname, thisuser.lastname, ex)
+        return jsonify(message = 'Could not check who is available. %s' % ex)
+    finally:
+        session.rollback()
+
+#Used by the group editor to find players for the empty chairs in the group as it currently appears on the page.
+#Returns the suggested players and doesn't save anything - the user can keep editing and save when they're ready.
+@app.route('/user/<logonid>/group/<groupid>/autofill/', methods=['POST'])
+def autofillgroup(logonid,groupid):
+    session = Session()
+    try:
+        thisuser = getuser(session,logonid,True)
+    except Exception as ex:
+        return jsonify(message = str(ex))
+    try:
+        if thisuser.isadmin != 1:
+            raise Exception('You do not have permission to do this')
+        content = request.json
+        thisperiod = getperiod(session,content.get('periodid') or None)
+        if thisperiod is None:
+            raise ValidationError('Select a period before autofilling.')
+        #build a copy of the group as it appears on the page. This is never added to the session, so it can't be saved
+        draft = group(
+            groupid = None if groupid == 'new' else getgroup(session,groupid).groupid,
+            groupname = content.get('groupname') or None,
+            musicid = content.get('musicid') or None,
+            minimumlevel = int(content.get('minimumlevel') or 0),
+            maximumlevel = int(content.get('maximumlevel') or 0)
+        )
+        for i in getconfig('Instruments').split(","):
+            setattr(draft,i,int(content.get(i) or 0))
+        assignment = namedtuple('assignment', ['userid','instrumentname'])
+        assignments = [assignment(p['userid'],p['instrumentname']) for p in content['objects']]
+        minlevel = draft.getminlevel(session,assignments)
+        maxlevel = draft.getmaxlevel(session,assignments)
+        if minlevel == 0 or maxlevel == 0:
+            raise ValidationError('Set a minimum and maximum level, or seat at least one player so the level can be worked out.')
+        players = autofill(session,draft,thisperiod,int(content.get('primary_only') or 0),assignments,[m['userid'] for m in content.get('moves') or []])
+        return jsonify(message = 'none', minlevel = minlevel, maxlevel = maxlevel,
+                        players = [{'userid': p.userid, 'instrumentname': p.instrumentname} for p in players])
+    except Exception as ex:
+        handle_exception(request.method, thisuser.firstname, thisuser.lastname, ex)
+        return jsonify(message = str(ex))
+    finally:
+        session.rollback()
 
 @app.route('/user/<logonid>/grouphistory/')
 def grouphistory(logonid):
@@ -1075,15 +1107,13 @@ def grouprequest(logonid,periodid=None,musicid=None):
                     #if we didn't have a clash while iterating over this group, we have a match! set the grouprequest group to be the old group and break out
                     if clash == False:
                         debuglog('MATCHMAKING: Match found. Adding the players in this request to the already formed group.')
+                        #keep hold of the name the new group would have had, and what the old one was like, for the history
+                        historynotes = ['Merged in a request for %s' % grouprequest.groupname]
+                        before = m.snapshot(session)
                         grouprequest = m
                         #if the original group doesn't have music already assigned, we can assign it music from the user request
                         if musicstatus is not None:
                             setattr(grouprequest,musicstatus,musicvalue)
-                            if musicstatus == 'musicid':
-                                musicrequest = session.query(music).filter(music.musicid == content['musicid']).first()
-                                grouprequest.addtolog('Setting group music to %s: %s (Requested by %s %s)' % (musicrequest.composer,musicrequest.musicname, thisuser.firstname, thisuser.lastname))
-                            elif musicstatus == 'musicwritein':
-                                grouprequest.addtolog('Setting group music to be custom value "%s" (Requested by %s %s)' % (content['musicwritein'], thisuser.firstname, thisuser.lastname))
                         session.merge(grouprequest)
                         Match = True
                         break
@@ -1092,7 +1122,8 @@ def grouprequest(logonid,periodid=None,musicid=None):
                 debuglog('MATCHMAKING: No group already exists with the correct instrumentation slots. Creating a new group.')
                 #add the grouprequest to the database
                 session.add(grouprequest)
-                grouprequest.addtolog('Group initially created (Requested by %s %s)' % (thisuser.firstname,thisuser.lastname))
+                historynotes = ['Requested the group']
+                before = None
             #If we have got to here, the user successfully created their group (or was matchmade). We need to increment their total.
             if not conductorpage:
                 thisuser.grouprequestcount = thisuser.grouprequestcount + 1
@@ -1110,7 +1141,6 @@ def grouprequest(logonid,periodid=None,musicid=None):
                     playeruser = session.query(user).filter(user.userid == p['userid']).first()
                     if playeruser is not None:
                         grouprequest.addplayer(session,playeruser,p['instrumentname'])
-                        grouprequest.addtolog('Adding player %s %s to group with instrument %s (Requested by %s %s)' % (playeruser.firstname,playeruser.lastname,p['instrumentname'],thisuser.firstname,thisuser.lastname))
                     else:
                         url = ('/user/' + str(thisuser.logonid) + '/')
                         session.rollback()
@@ -1121,7 +1151,8 @@ def grouprequest(logonid,periodid=None,musicid=None):
         
             #create the group and the groupassinments configured above in the database
             session.merge(thisuser)
-            grouprequest.version += 1
+            grouprequest.addhistory(session,thisuser,before,historynotes)
+            grouprequest.version = (grouprequest.version or 0) + 1
             session.commit()
             #send the URL for the group that was just created to the user, and send them to that page
             url = ('/user/' + str(thisuser.logonid) + '/group/' + str(grouprequest.groupid) + '/')
@@ -1226,7 +1257,7 @@ def announcementpage(logonid):
             return jsonify(message = message, url = 'none')
 
 #This page shows the queued groups, it is only accessible by the admin
-@app.route('/user/<logonid>/groupscheduler/', methods=['GET', 'POST'])
+@app.route('/user/<logonid>/groupscheduler/')
 def groupscheduler(logonid):
 
     try:
@@ -1299,9 +1330,6 @@ def groupscheduler(logonid):
                                 ).all()
 
                 debuglog("GROUPSCHEDULER: Found %s queued groups to show the user" % len(groups))
-                #find all periods after now so the admin can choose which they want to fill with groups
-                periods = session.query(period).filter(period.starttime > datetime.datetime.now()).all()
-
                 @after_this_request
                 def close_session(response):
                     
@@ -1309,129 +1337,10 @@ def groupscheduler(logonid):
                 
                 return render_template('groupscheduler.html', \
                                         groups=groups, \
-                                        periods=periods, \
                                         thisuser=thisuser, \
                                         now=datetime.datetime.now(), \
                                         campname=getconfig('Name'), favicon=getconfig('Favicon_URL'), instrumentlist=getconfig('Instruments').split(","), supportemailaddress=getconfig('SupportEmailAddress'), \
                                         )
-        if request.method == 'POST':
-            log('GROUPSCHEDULER: POST received with submittype %s' % request.json['submittype'])
-            if request.json['submittype'] == 'reset':
-                thisgroup = session.query(group).filter(group.groupid == request.json['groupid']).first()
-                if thisgroup is None:
-                    session.rollback()
-                    
-                    return jsonify(message = 'Could not find this group in the database. Refresh your page and try again.', success = 'false')
-                else:
-                    thisgroup.periodid = None
-                    thisgroup.locationid = None
-                    session.merge(thisgroup)
-                    session.commit()
-                    
-                    return jsonify(message = 'none', success = 'true')
-            elif request.json['submittype'] == 'fillall':
-                debuglog('FILLALL: Admin has initiated a fill_all action for period id:%s' % request.json['periodid'])
-                #first, check if the period they selected is valid and in the future
-                if request.json['periodid'] is None or request.json['periodid'] == '':
-                    raise Exception('You must choose a period before requesting the fill-all.')
-                else:
-                    thisperiod = getperiod(session,request.json['periodid'])
-                    debuglog('FILLALL: Filling period name:%s id:%s' % (thisperiod.periodname,thisperiod.periodid))
-                if thisperiod is None:
-                    raise Exception('Could not find the requested period, or the selected period is in the past. Refresh the page and try again.')
-
-                #iterate through the groups that already have this period assigned. If we fail to allocate on just one of these, we need to break out and inform the admin
-                possiblegroups = session.query(group
-                            ).outerjoin(period
-                            ).filter(
-                                or_(
-                                    group.periodid == thisperiod.periodid, 
-                                    group.periodid == None
-                                    ), 
-                                group.status == "Queued"
-                            ).order_by(
-                                group.periodid.nullslast(),
-                                group.requesttime
-                            ).all()
-                debuglog('FILLALL: Found %s groups to be filled' % len(possiblegroups))
-                for g in possiblegroups:
-                    #first, purge any players that have since left the camp or are marked inactive
-                    g.purgeoldplayers(session)
-                    #then, if this group is empty, has no allocated period and was requested by a player that is old, delete it
-                    requesteduser = getuser(session,g.requesteduserid)
-                    if g.periodid is None and \
-                            g.totalallocatedplayers == 0 and \
-                            (requesteduser.isactive != 1 or requesteduser.departure < datetime.datetime.now()):
-                        debuglog('FILLALL: Group name:%s id:%s is an orphan group and will now be deleted' % (g.groupname,g.groupid))
-                        g.delete(session)
-                    #then, check if any of the players in this group are already playing in this period
-                    elif g.checkplayerclash(session,thisperiod):
-                        debuglog('FILLALL: Found that group %s cannot be autofilled because players already in this group are already playing in this period. Skipping this group.')
-                    else:
-                        debuglog('FILLALL: Attempting autofill, location allocation and confirmation for group name:%s id:%s' % (g.groupname,g.groupid))
-                        #see if we can assign the group a location for this period
-                        if g.locationid is None or g.locationid == '':
-                            #get the instruments in this group to check against the location restrictions
-                            instruments = g.instruments
-                            #get the locations already being used in this period
-                            locations_used_query = session.query(location.locationid).join(group).join(period).filter(period.periodid == thisperiod.periodid)
-                            #get the location with the minimum capacity that fits this group, is currently free, and does not void any instrument restrictions
-                            thislocation = session.query(
-                                                    location
-                                                ).filter(
-                                                    ~location.locationid.in_(locations_used_query),
-                                                    location.capacity >= g.totalinstrumentation,
-                                                    *[getattr(location,i) > 0 for i in instruments]
-                                                ).order_by(
-                                                    location.capacity
-                                                ).first()
-                        else:
-                            thislocation = getlocation(session,g.locationid)
-                        #if we could not find a suitable location, break out and send the user a message informing them
-                        if thislocation is None:
-                            debuglog('FILLALL: No suitable location exists for group with name %s and id %s. Can not autofill this group.' % (g.groupname,g.groupid))
-                            if g.periodid is not None:
-                                message = 'Fill-All failed at group "%s". Could not find a suitable location for this group. Try editing other groups in the period to make room, or reduce the number of players in the group.' % g.groupname
-                                url = 'refresh'
-                                session.commit()
-                                
-                                flash(u'Period Partially Filled', 'message')
-                                return jsonify(message = message, url = url )
-                        else:
-                            #find how many players can be autofilled into this group
-                            players = autofill(session,g,thisperiod)
-                            #if the autofill didn't completely fill the group and this group already has an assigned period, we need to break out and inform the admin that they need to do this group manually
-                            if g.totalinstrumentation != g.totalallocatedplayers + len(players) and g.periodid is not None:
-                                message = 'Fill-All failed at group "%s". This is because the group requires %s players, but the autofill algorythm only found %s players. Select this group and fill it manually, then attempt to fill-all again.' % (g.groupname,g.totalinstrumentation,g.totalallocatedplayers+len(players))
-                                url = 'refresh'
-                                debuglog('FILLALL: Autofill failed to completely fill group name:%s id:%s totalinstrumentation:%s totalallocatedplayers:%s. Found only %s players to autofill. Sending an error to the admin.' % (g.groupname,g.groupid,g.totalinstrumentation,g.totalallocatedplayers,len(players)))
-                                session.commit()
-                                
-                                flash(u'Period Partially Filled', 'message')
-                                return jsonify(message = message, url = url)
-                            #if this group doesn't have an assigned period and can't be assigned to the selected period - just skip it.
-                            elif g.totalinstrumentation != g.totalallocatedplayers + len(players):
-                                debuglog('FILLALL: Found that group %s cannot be autofilled with current players in the pool. Skipping this group.')
-                            else:
-                                #if we got here, this group is good to go
-                                #assign the location as found in a previous query
-                                g.locationid = thislocation.locationid
-                                #assign the period as selected
-                                g.periodid = thisperiod.periodid
-                                #allocate the players
-                                g.addplayers(session,players)
-                                #confirm the group
-                                g.status = "Confirmed"
-                                session.merge(g)
-                                session.commit()
-                                debuglog('FILLALL: Group confirmed - Status:%s Name:%s Locationid:%s Periodid:%s TotalPlayers:%s TotalSetInstrumentation:%s' % (g.status,g.groupname,g.locationid,g.periodid,g.totalallocatedplayers,g.totalinstrumentation))
-                    
-                session.commit()
-                
-                debuglog('FILLALL: Fill-all operitaion successful')
-                flash(u'Period Sucessfully Filled', 'success')
-                return jsonify(message = 'none', url = 'refresh')
-                    
     except Exception as ex:
         log('Failed to execute %s for user %s %s with exception: %s.' % (request.method, thisuser.firstname, thisuser.lastname, ex))
         message = ('Failed to execute %s with exception: %s. Try refreshing the page and trying again or contact camp administration.' % (request.method, ex))
@@ -1483,6 +1392,7 @@ def publiceventpage(logonid,periodid):
                 if request.json['groupdescription'] and request.json['groupdescription'] != '':
                     event.groupdescription = request.json['groupdescription']
                 session.add(event)
+                event.addhistory(session,thisuser,None,['Created the event'])
                 session.commit()
                 url = ('/user/' + str(thisuser.logonid) + '/group/' + str(event.groupid) + '/')
                 
@@ -1523,7 +1433,7 @@ def periodpage(logonid,periodid):
                 group.iseveryone == 1, 
                 group.periodid == periodid
             ).all()
-        #start with the players that are playing in groups in the period
+        #start with the players that are in groups in the period, whether or not the group is confirmed
         players = session.query(
                 user.userid, 
                 user.firstname, 
@@ -1535,7 +1445,8 @@ def periodpage(logonid,periodid):
                 group.groupname,
                 groupassignment.instrumentname, 
                 location.locationname, 
-                groupassignment.groupid
+                groupassignment.groupid,
+                group.status
             ).join(groupassignment, user.userid == groupassignment.userid
             ).join(group
             ).join(period
@@ -1544,16 +1455,28 @@ def periodpage(logonid,periodid):
                 user.arrival <= thisperiod.starttime, 
                 user.departure >= thisperiod.endtime, 
                 group.periodid == thisperiod.periodid, 
-                group.status == 'Confirmed', 
                 group.groupname != 'absent'
             ).order_by(
                 group.groupid,
                 groupassignment.instrumentname
             ).all()
+        #groups that don't have any players yet still need to be shown
+        emptygroups = session.query(
+                group.groupid,
+                group.groupname,
+                group.status,
+                location.locationname
+            ).outerjoin(location
+            ).filter(
+                group.periodid == thisperiod.periodid,
+                func.coalesce(group.groupname, '') != 'absent',
+                func.coalesce(group.iseveryone, 0) != 1,
+                ~session.query(groupassignment).filter(groupassignment.groupid == group.groupid).exists()
+            ).order_by(group.groupid).all()
         #grab just the userids of those players to be used in the next query
         players_in_groups_query = session.query(user.userid).\
             join(groupassignment).join(group).join(period).\
-            filter(user.isactive == 1, user.arrival <= thisperiod.starttime, user.departure >= thisperiod.starttime, group.periodid == thisperiod.periodid, group.status == 'Confirmed')
+            filter(user.isactive == 1, user.arrival <= thisperiod.starttime, user.departure >= thisperiod.starttime, group.periodid == thisperiod.periodid)
         #find all other players to be displayed to the user
         unallocatedplayers = session.query(user.userid, user.firstname, user.lastname, user.dietaryrequirements, user.agecategory,instrument.instrumentname).join(instrument).filter(~user.userid.in_(players_in_groups_query), user.isactive == 1, user.arrival <= thisperiod.starttime, user.departure >= thisperiod.starttime, instrument.isprimary == 1, instrument.isactive == 1).all()
         unallocatedplayers_query = session.query(user.userid).join(instrument).filter(~user.userid.in_(players_in_groups_query), user.isactive == 1, user.arrival <= thisperiod.starttime, user.departure >= thisperiod.starttime, instrument.isprimary == 1, instrument.isactive == 1)
@@ -1565,6 +1488,7 @@ def periodpage(logonid,periodid):
         
         return render_template('periodpage.html', \
                                 players=players, \
+                                emptygroups=emptygroups, \
                                 unallocatedplayers=unallocatedplayers, \
                                 publicevents=publicevents, \
                                 nonplayers=nonplayers, \
@@ -1966,6 +1890,7 @@ def instrumentation(logonid,periodid):
                             raise Exception('Could not create instrumentation, %s is already assigned to a group during this period.' % userconductor.firstname)
                     else:
                         raise Exception('The user requested as the conductor is not set up to be a conductor in the database.')
+                grouprequest.addhistory(session,thisuser,None,['Created the group'])
                 session.commit()
                 #send the URL for the group that was just created to the user, and send them to that page
                 url = ('/user/' + str(thisuser.logonid) + '/group/' + str(grouprequest.groupid) + '/')
@@ -2131,11 +2056,15 @@ def objecteditor(logonid, input, objectid=None):
                                 session.rollback()
                                 
                                 return jsonify(message = 'Could not find one of your requested objects. This is a malformed request packet.', url = 'none')
+                        before = object.snapshot(session) if table == 'group' and o[table + 'id'] != 'new' else None
                         for key, value in o.items():
                             if key != table + 'id':
                                 debuglog('Changing object %s key %s to %s' % (table, key, value))
                                 setattr(object,key,value)
                         session.merge(object)
+                        if table == 'group':
+                            notes = ['Created the group in the database editor'] if before is None else []
+                            object.addhistory(session,thisuser,before,notes)
                         url = '/user/' + thisuser.logonid + '/objecteditor/' + table + '/'
                         session.commit()
                         

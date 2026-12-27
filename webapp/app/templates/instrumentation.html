@@ -138,7 +138,7 @@
                     <select class="form-attribute template w3-select w3-border" id="musicid">
                         <option value="">Other (Write your own):</option>
                         {% for m in musics %}
-                        <option value="{{m.musicid}}">{{m.composer}} {% if m.musicname|length > 25 %}{{ m.musicname[0:18] }}...{% else %}{{ m.musicname }}{% endif %}</option>
+                        <option value="{{m.musicid}}">{{m.composer}} {% if (m.musicname or '')|length > 25 %}{{ m.musicname[0:18] }}...{% else %}{{ m.musicname or 'Untitled' }}{% endif %}</option>
                         {% endfor %}
                     </select>
                 </td>

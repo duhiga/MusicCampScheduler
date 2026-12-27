@@ -494,7 +494,7 @@ def editgroup(logonid,groupid,periodid=None):
                     #if we found a player and no clash, we can assign this player to the group
                     if playeruser is None:
                         url = ('/user/' + str(thisuser.logonid) + '/')
-                        raise Exception(message = 'Could not find one of your selected players in the database. Please refresh the page and try again.')
+                        raise Exception('Could not find one of your selected players in the database. Please refresh the page and try again.')
                     else:
                         #if the player is inactive or not attending camp at this time, they should never have been shown to the admin and chosen - this could happen if they were set to inactive while the admin had the page open
                         if playeruser.isactive != 1 or playeruser.arrival > thisperiod.starttime or playeruser.departure < thisperiod.endtime:
@@ -508,7 +508,7 @@ def editgroup(logonid,groupid,periodid=None):
                     thisgroup.groupname == '' or thisgroup.groupname is None or
                     thisgroup.locationid == '' or thisgroup.locationid is None
                     ):
-                raise Exception(message = 'Confirmed groups must have a name, assigned period, assigned location and no empty player slots.')
+                raise Exception('Confirmed groups must have a name, assigned period, assigned location and no empty player slots.')
 
             if content['submittype'] == 'autofill':
                 debuglog('GROUPEDIT: User selected to autofill the group')

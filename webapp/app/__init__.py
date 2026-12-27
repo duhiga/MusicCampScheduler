@@ -291,6 +291,9 @@ def editgroup(logonid,groupid,periodid=None):
             requestor = thisuser
         else:
             thisgroup = session.query(group).filter(group.groupid == groupid).first()
+            #the people in this group are away, so they can't be edited or swapped into other groups. They're only added and removed by marking them absent or present
+            if thisgroup is not None and thisgroup.groupname == 'absent':
+                raise ValidationError('The absent group cannot be edited. Mark people as absent or present from their home page instead.')
             requestor = session.query(user).filter(user.userid == thisgroup.requesteduserid).first()
         if request.method == 'GET':
 

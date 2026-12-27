@@ -102,11 +102,13 @@ class user(Base):
 
     #marking a user absent for a period simply assigns them to a group called "absent" during that period
     def markabsent(self,session,thisperiod):
+        lockperiods(session,thisperiod.periodid)
         absentgroup = session.query(group.groupid, group.periodid).join(period).filter(group.groupname == 'absent', period.periodid == thisperiod.periodid).first()
         if absentgroup is None:
             absentgroup = group(groupname = "absent", periodid = thisperiod.periodid)
             session.add(absentgroup)
-            session.commit()
+            #flush rather than commit: this gives us a groupid, but keeps the period locked
+            session.flush()
         self.addtogroup(session,absentgroup)
 
     #marking a user present searches for an absent listing for them, and removes it
@@ -190,7 +192,7 @@ class group(Base):
     def totalinstrumentation(self):
         total = int(self.noinstrument or 0)
         for i in getconfig('Instruments').split(","):
-            total = total + int(getattr(self,i))
+            total = total + int(getattr(self,i) or 0)
         return int(total)
 
     #returns everything about this group that is worth recording in its history, as it is in this session right now
@@ -337,36 +339,41 @@ class group(Base):
         debuglog('GETMAXLEVEL: Found maximum level of group %s to be %s' % (self.groupid,level))
         return int(level)
 
-    #deletes the group
+    #deletes the group. Doesn't commit, so that any locks are held until the caller is finished
     def delete(self, session):
         thisgroupassignments = session.query(groupassignment).filter(groupassignment.groupid == self.groupid).all()
         for a in thisgroupassignments:
             session.delete(a)
-        session.commit()
+        session.flush()
         session.delete(self)
-        session.commit()
+        session.flush()
 
-    #checks if the group can be confirmed, and confirms the group
+    #returns whether this group has everything it needs to be confirmed: a name, period, location, and a player in every chair
+    def readytoconfirm(self, playercount):
+        return bool(self.groupname and self.periodid and self.locationid) and self.totalinstrumentation > 0 and self.totalinstrumentation == playercount
+
+    #checks if the group can be confirmed, and confirms the group. Raises a ValidationError without changing anything if it can't be.
+    #Doesn't commit. The group and its period have to be locked first, see lockperiods
     def confirm(self, session):
         log('CONFIRMGROUP: Attempting to confirm group name:%s id:%s' % (self.groupname,self.groupid))
-        if self.locationid is None:
-            raise Exception('Failed to confirm group %s becasue the group is missing a locationid' % self.groupname)
-        elif self.periodid is None:
-            raise Exception('Failed to confirm group %s becasue the group is missing a periodid' % self.groupname)
-        elif self.groupname is None or self.groupname == '':
-            raise Exception('Failed to confirm group becasue the group is missing a groupname')
-        elif session.query(group).filter(group.periodid == self.periodid, group.locationid == self.locationid, group.groupid != self.groupid).first() is not None:
-            raise Exception('Failed to confirm group %s becasue the group location is already in use by another group at this time' % self.groupname)
-        elif self.musicid is not None and session.query(group).filter(group.musicid == self.musicid, group.periodid == self.periodid, group.groupid != self.groupid).first() is not None:
-            raise Exception('Failed to confirm group %s because the group music is already in use by another group at this time' % self.groupname)
+        if not self.readytoconfirm(session.query(groupassignment).filter(groupassignment.groupid == self.groupid).count()):
+            raise ValidationError('It needs a name, a period, a location and a player in every chair.')
+        thisperiod = getperiod(session,self.periodid)
+        others = session.query(group).filter(group.periodid == self.periodid, group.groupid != self.groupid)
+        if others.join(location).filter(group.locationid == self.locationid, location.locationname != 'None').first() is not None:
+            raise ValidationError('Its location is already being used at this time.')
+        if self.musicid is not None and others.filter(group.musicid == self.musicid).first() is not None:
+            raise ValidationError('Its music is already being used at this time.')
+        if self.checkplayerclash(session,thisperiod):
+            raise ValidationError('At least one of its players is in another group at this time.')
+        unavailable = session.query(user).join(groupassignment, groupassignment.userid == user.userid).filter(
+            groupassignment.groupid == self.groupid,
+            or_(user.isactive != 1, user.arrival > thisperiod.starttime, user.departure < thisperiod.endtime)).first()
+        if unavailable is not None:
+            raise ValidationError('%s %s is inactive or not at camp at this time.' % (unavailable.firstname, unavailable.lastname))
+        self.status = 'Confirmed'
+        log('CONFIRMGROUP: Successfully confirmed group name:%s id:%s' % (self.groupname,self.groupid))
 
-        #check if any players are playing in other groups
-        if self.checkplayerclash:
-            raise Exception('Failed to confirm group becasue at least one player is in another group at this time.')
-        else:
-            log('CONFIRMGROUP: Successfully confirmed group name:%s id:%s' % (self.groupname,self.groupid))
-            self.status = 'Confirmed'
-            
     #adds a single player to this group. The object passed in needs to have at least a userid
     def addplayer(self,session,player,instrumentname):
         #check if this user plays this instrument. Anyone can take a place that has no instrument
@@ -411,6 +418,7 @@ class group(Base):
             before = self.snapshot(session)
             for p in oldplayers:
                 session.delete(p)
+            self.version = (self.version or 0) + 1
             self.addhistory(session,None,before,['Took out players who have left camp or are no longer active'])
         return False
 
@@ -448,6 +456,18 @@ def describechanges(before,after):
         if u in before['players'] and before['players'][u][1] != instrumentname:
             lines.append('Moved %s from %s to %s' % (name, before['players'][u][1], instrumentname))
     return lines
+
+#Locks stop two people from saving clashing groups at the same time. They are held until the session commits or rolls back.
+#Anything that checks for clashes in a period has to lock the period before it checks. The second person to save waits here for the first, then sees what they saved.
+#To avoid deadlocks, always lock periods before groups, and lock everything you need of each in one call.
+#Objects that were already loaded are refreshed, as they may have changed while we waited.
+def lockperiods(session,*periodids):
+    return session.query(period).filter(period.periodid.in_([p for p in periodids if p])
+                    ).order_by(period.periodid).populate_existing().with_for_update().all()
+
+def lockgroups(session,*groupids):
+    return session.query(group).filter(group.groupid.in_([g for g in groupids if g])
+                    ).order_by(group.groupid).populate_existing().with_for_update().all()
 
 #gets a group object from a groupid
 def getgroup(session,groupid):

@@ -24,8 +24,8 @@ def getschedule(session, thisuser, date):
     nextday = date + datetime.timedelta(days=1)
 
     schedule = []
-    # for each period in the requested day
-    for p in session.query(period).filter(period.starttime > date, period.endtime < nextday).order_by(period.starttime).all():
+    # Show each period on the day it starts, even if it ends after midnight.
+    for p in session.query(period).filter(period.starttime >= date, period.starttime < nextday).order_by(period.starttime).all():
         # try to find a group assignment for the user
         g = session.query(group.groupname, period.starttime, period.endtime, location.locationname, group.groupid, group.ismusical, group.iseveryone, music.musicid,
                           period.periodid, period.periodname, groupassignment.instrumentname, period.meal, group.groupdescription, music.composer, music.musicname, group.musicwritein, group.status).\

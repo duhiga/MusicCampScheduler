@@ -2093,6 +2093,18 @@ def setgroupstatus(session, thisuser, command):
     flash(message if changed else 'The selected groups were already %sed' % command, 'success')
     return jsonify(message = 'none', url = 'refresh')
 
+#Search all groups, including past periods and groups that haven't been scheduled yet.
+@app.route('/user/<logonid>/groups/')
+@adminpage
+def grouplist(session, thisuser):
+    groups = session.query(group.groupid, group.groupname, group.status, group.musicwritein,
+                           period.periodname, period.starttime, location.locationname,
+                           music.composer, music.musicname, user.firstname, user.lastname
+                           ).select_from(group).outerjoin(period).outerjoin(location).outerjoin(music).outerjoin(user)
+    groups = groups.filter(group.groupname.is_distinct_from('absent')).order_by(
+        period.starttime.desc().nullslast(), group.groupname, group.groupid).all()
+    return renderadminpage('grouplist.html', thisuser, groups=groups)
+
 @app.route('/user/<logonid>/periods/')
 @adminpage
 def periodlist(session, thisuser):

@@ -1,0 +1,45 @@
+{% extends "layout.html" %}
+{% block title %}All Groups - {{ campname }}{% endblock %}
+{% block head %}
+<script src="/js/adminlist.js"></script>
+{% endblock %}
+{% block breadcrumbs %}
+<li class="w3-hide-small"><a href="#" class="w3-hover-white">All Groups</a></li>
+{% endblock %}
+{% block content %}
+<div class="w3-row">
+    <div class="w3-container">
+        <h2>All Groups (<span id="number"></span>)</h2>
+        <p><input type="search" placeholder="Search groups, music, periods, locations or requesters" class="w3-input w3-border" id="search" aria-label="Search groups"></p>
+        <table style="width:100%" class="w3-hoverable tablesorter border-table">
+            <thead>
+                <tr>
+                    <th>Group</th>
+                    <th>Period</th>
+                    <th>Location</th>
+                    <th class="w3-hide-small">Music</th>
+                    <th class="w3-hide-small">Requested by</th>
+                    <th class="w3-hide-small">Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for g in groups %}
+                {% set name = g.groupname or 'Unnamed group' %}
+                {% set when = g.starttime.strftime('%d %b %H:%M') if g.starttime else 'Unscheduled' %}
+                {% set piece = g.musicname or g.musicwritein or '' %}
+                {% set editurl = url_for('editgroup', logonid=thisuser.logonid, groupid=g.groupid) %}
+                <tr class="searchable pointer" data-href="{{ editurl }}" data-search="{{ name }} {{ when }} {{ g.periodname or '' }} {{ g.locationname or '' }} {{ g.composer or '' }} {{ piece }} {{ g.firstname or '' }} {{ g.lastname or '' }} {{ g.status or '' }}">
+                    <td><a href="{{ editurl }}">{{ name }}</a></td>
+                    <td data-sort="{{ g.starttime or 'Unscheduled' }}">{{ when }} {{ g.periodname or '' }}</td>
+                    <td>{{ g.locationname or '' }}</td>
+                    <td class="w3-hide-small">{{ g.composer or '' }} {{ piece }}</td>
+                    <td class="w3-hide-small">{{ g.firstname or '' }} {{ g.lastname or '' }}</td>
+                    <td class="w3-hide-small">{{ g.status or '' }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+{% block footer %}{% endblock %}

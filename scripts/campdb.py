@@ -77,6 +77,8 @@ def connect(url=None):
         'MaximumLevel': envfile.get('MaximumLevel', '5'),
         'Debug': '0',
     })
+    if 'PlayCountExclusions' in envfile:
+        os.environ.setdefault('PlayCountExclusions', envfile['PlayCountExclusions'])
     # a stand-in for the app package, so that its modules can be imported without starting the website
     package = types.ModuleType('app')
     package.__path__ = [os.path.join(ROOT, 'webapp', 'app')]

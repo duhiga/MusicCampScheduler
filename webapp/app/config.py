@@ -2,15 +2,17 @@ import os
 import sys
 import untangle
 
-def getconfig(attribute):
+def getconfig(attribute, default=None):
     try:
         #if we are deployed in production, use the environment variable
         attr = os.environ[attribute]
-    except:
+    except KeyError:
         #if not, use the config file in the local store
+        if default is not None and not os.path.isfile("config/config.xml"):
+            return default
         config = untangle.parse("config/config.xml")
         attr = config.root.CampDetails[attribute]
-    return attr
+    return default if attr is None else attr
 
 #sets up logging
 def log(string):

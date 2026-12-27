@@ -1580,7 +1580,7 @@ def useradmin(logonid):
                             ).outerjoin(groupassignment, groupassignment.userid == user.userid
                             ).outerjoin(group, group.groupid == groupassignment.groupid
                             ).filter(
-                                groupassignment.instrumentname != 'Conductor', 
+                                playcountfilter(),
                                 group.ismusical == 1, 
                                 group.periodid != None,
                             ).subquery()

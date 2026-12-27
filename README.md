@@ -38,6 +38,8 @@ cp .env.example .env
 
 Edit `.env` and set a value for every variable, including the database password and your admin UUID. Keep the admin UUID private: it is part of the URL used to administer the site. `Instruments` can't include one called `None`: that name is reserved for places in a group without an instrument.
 
+`PlayCountExclusions` controls which instruments are left out of the play totals used by autofill and shown in User Administration. It defaults to `Conductor`. For example, set `PlayCountExclusions=Conductor,Piano` to leave out both, or `PlayCountExclusions=` to count all instruments. Use the names from `Instruments`. Players can still be assigned to these instruments.
+
 Then place your `key.json` credentials file in the **repo root**, next to `docker-compose.yml`:
 
 ```bash

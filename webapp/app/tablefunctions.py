@@ -107,6 +107,15 @@ def getgroupname(session, thisgroup):
     debuglog('GETGROUPNAME: Full name of group returned is %s' % name)
     return name
 
+# Autofill and user administration count the same instruments. A place without
+# an instrument never counts, even when the exclusion list is empty.
+def playcountfilter():
+    names = getconfig('PlayCountExclusions', 'Conductor').split(',')
+    excluded = [name.strip() for name in names if name.strip()]
+    return and_(groupassignment.instrumentname.isnot(None),
+                groupassignment.instrumentname.notin_(excluded))
+
+
 # iterates through the empty slots in a group and finds players to potentially fill them. returns a list of players.
 # assignments is a list of objects with a userid and instrumentname: the players in the group as it appears in the editor.
 # This function never writes to the database.
@@ -114,6 +123,7 @@ def getgroupname(session, thisgroup):
 
 
 def autofill(session, thisgroup, thisperiod, primary_only, assignments, excludeduserids=()):
+    counts_as_play = playcountfilter()
     # nobody can be picked twice, whether they're already in the group or get picked for an earlier instrument
     takenuserids = [a.userid for a in assignments] + list(excludeduserids)
     # get the minimum level of this group
@@ -182,7 +192,7 @@ def autofill(session, thisgroup, thisperiod, primary_only, assignments, excluded
                                             ).outerjoin(instrument, and_(groupassignment.instrumentname == instrument.instrumentname, user.userid == instrument.userid)
                                                         ).filter(
                         user.userid.in_(possible_players_query),
-                        groupassignment.instrumentname != 'Conductor',
+                        counts_as_play,
                         group.ismusical == 1,
                         group.periodid != None,
                         group.groupid != thisgroup.groupid,
@@ -230,7 +240,7 @@ def autofill(session, thisgroup, thisperiod, primary_only, assignments, excluded
                                                        ).outerjoin(instrument, and_(groupassignment.instrumentname == instrument.instrumentname, user.userid == instrument.userid)
                                                                    ).filter(
                         user.userid.in_(possible_players_query),
-                        groupassignment.instrumentname != 'Conductor',
+                        counts_as_play,
                         group.ismusical == 1,
                         group.periodid != None,
                         group.groupid != thisgroup.groupid,

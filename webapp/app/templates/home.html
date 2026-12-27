@@ -1,28 +1,8 @@
 {% extends "layout.html" %}
 {% block title%}Home - {{ campname }}{% endblock %}
 {% block head %}
+<link rel="stylesheet" href="/css/home.css" media="screen">
 <script>
-
-    function openTab(evt, tabName) {
-        // Declare all variables
-        var i, tabcontent, tablinks;
-
-        // Get all elements with class="tabcontent" and hide them
-        tabcontent = document.getElementsByClassName("tabcontent");
-        for (i = 0; i < tabcontent.length; i++) {
-            tabcontent[i].style.display = "none";
-        }
-
-        // Get all elements with class="tablinks" and remove the class "active"
-        tablinks = document.getElementsByClassName("tablinks");
-        for (i = 0; i < tablinks.length; i++) {
-            tablinks[i].className = tablinks[i].className.replace(" active", "");
-        }
-
-        // Show the current tab, and add an "active" class to the link that opened the tab
-        document.getElementById(tabName).style.display = "block";
-        evt.currentTarget.className += " active";
-    }
 
     $(document).ready(function () {
 
@@ -57,48 +37,93 @@
         setInterval(checkPageRefresh, 1000 * 60 * 5); // Check every 5 minutes
 
 
-        //handler for thisuser clicking the button requesting an absence
-        $(".absent_request_button").click(function () {
-            $(this).prop('disabled', true).addClass('disabled');
-            console.log("User requested absence");
-            var post_absent = $.ajax({
+        //marks this user absent or present for a period
+        $('.absent_button').click(function () {
+            var button = $(this).prop('disabled', true);
+            $.ajax({
                 type: 'POST',
-                url: '/user/{{ thisuser.logonid }}/period/' + this.id + '/absent/confirm/'
-            });
-
-            // handle response
-            post_absent.done(function (response) {
-                console.log(response);
+                url: '/user/{{ thisuser.logonid }}/period/' + button.data('periodid') + '/absent/' + button.data('command') + '/'
+            }).done(function () {
                 location.reload();
+            }).fail(function () {
+                button.prop('disabled', false);
+                toast('That didn\'t work. Refresh the page and try again.', 'error');
             });
         });
 
-        //handler for thisuser clicking the button requesting to cancel an absence
-        $(".absent_cancel_button").click(function () {
-            $(this).prop('disabled', true).addClass('disabled');
-            console.log("User Removed their Absence");
-            var post_absent = $.ajax({
-                type: 'POST',
-                url: '/user/{{ thisuser.logonid }}/period/' + this.id + '/absent/cancel/'
-            });
-
-            // handle response
-            post_absent.done(function (response) {
-                console.log(response);
-                location.reload();
-            });
+        //options menu on each period. Only one is open at a time
+        function closeMenu() {
+            $('.hs-menu').prop('hidden', true).removeClass('hs-up');
+            $('.hs-more').attr('aria-expanded', 'false');
+        }
+        $('.hs-more').click(function () {
+            var opening = $(this).attr('aria-expanded') != 'true';
+            closeMenu();
+            if (opening) {
+                $(this).attr('aria-expanded', 'true');
+                var menu = $(this).next('.hs-menu').prop('hidden', false);
+                //open upwards if there's no room below, as long as it doesn't end up behind the navbar
+                var row = this.getBoundingClientRect();
+                if (menu[0].getBoundingClientRect().bottom > window.innerHeight && row.top - menu.outerHeight() > 60) {
+                    menu.addClass('hs-up');
+                }
+            }
+        });
+        $(document).on('click', function (e) {
+            if (!$(e.target).closest('.hs-options').length) {
+                closeMenu();
+            }
+        }).on('keydown', function (e) {
+            if (e.key == 'Escape') {
+                var button = $('.hs-more[aria-expanded=true]');
+                closeMenu();
+                button.focus();
+            }
         });
 
-        //handler for the user changing the dropdown date picker
-        $(document).on("change", '.date_select', function () {
-            window.location.replace("/user/{{ thisuser.logonid }}/date/" + $(this).val() + "/")
-            /*
-            request = {};
-            request.date = $(this).val();
-            response = sendtoserver(request, 'POST', "/user/{{ thisuser.logonid }}/requestschedule/");
-            console.log(response);
-            */
-        });
+        //bring the selected day into view when there are too many to fit
+        var selectedday = $('.hs-days [aria-current]')[0];
+        if (selectedday) {
+            var days = selectedday.parentNode;
+            days.scrollLeft = selectedday.offsetLeft - (days.clientWidth - selectedday.offsetWidth) / 2;
+        }
+
+        {% if date.date() == today.date() %}
+        //point out what's on now and what's next, grey out what's finished, and move the progress bar
+        function showNow() {
+            var now = Date.now() / 1000;
+            var foundnext = false;
+            var progress = 0;
+            var rows = $('.hs-row');
+            rows.each(function (i) {
+                var start = $(this).data('start');
+                var end = $(this).data('end');
+                var label = '';
+                var current = start <= now && now < end;
+                if (current) {
+                    label = 'Now';
+                }
+                else if (start > now && !foundnext) {
+                    foundnext = true;
+                    var minutes = Math.ceil((start - now) / 60);
+                    label = minutes <= 60 ? 'Next, in ' + minutes + ' min' : 'Next';
+                }
+                $(this).toggleClass('hs-now', current).toggleClass('hs-passed', end <= now).find('.hs-when').text(label).prop('hidden', !label);
+                //the bar moves down each block while it's on. If periods overlap, it moves on when the next one starts
+                if (start <= now) {
+                    var until = Math.min(end, i + 1 < rows.length ? rows.eq(i + 1).data('start') : end);
+                    var fraction = until > start ? Math.min((now - start) / (until - start), 1) : 1;
+                    progress = this.offsetTop + this.offsetHeight * fraction;
+                }
+            });
+            $('.hs-progress div').height(progress);
+        }
+        showNow();
+        setInterval(showNow, 1000 * 15);
+        document.addEventListener('visibilitychange', showNow);
+        //block heights change with the window size and once fonts have loaded
+        $(window).on('load resize', showNow);
+        {% endif %}
     });
 </script>
 {% endblock %}
@@ -106,297 +131,111 @@
 <li class="w3-hide-small"><a href="javascript:void(0)" class="w3-hover-white">{{ date.strftime('%d %b') }}</a></li>
 {% endblock %}
 {% block content %}
-<div class="w3-row">
-    <div class="w3-container">
-        <div class="flex-container top-padded bottom-padded">
-            <a class="w3-btn w3-hover-black w3-white w3-border w3-round-large"
-                href="/user/{{ thisuser.logonid }}/date/{{ previousday.strftime('%Y-%m-%d') }}/"><i
-                    class="fa fa-chevron-left"></i></a>
-            <div class="w3-dropdown-hover">
-                <button class="w3-btn w3-white w3-border w3-large w3-round-large">
-                    {% if date.strftime('%Y-%m-%d') == today.strftime('%Y-%m-%d') %}
-                    Today
-                    {% else %}
-                    {{ date.strftime('%a, %d %b') }}
-                    {% endif %}
-                    &nbsp;<i class="fa fa-caret-down"></i>
-                </button>
-                <div class="w3-dropdown-content w3-border">
-                    {% for d in dates %}
-                    {% if d.strftime('%Y-%m-%d') == today.strftime('%Y-%m-%d') %}
-                    <a href="/user/{{ thisuser.logonid }}/date/{{d.strftime('%Y-%m-%d')}}/">Today</a>
-                    {% else %}
-                    <a href="/user/{{ thisuser.logonid }}/date/{{d.strftime('%Y-%m-%d')}}/">{{ d.strftime('%a, %d %b')
-                        }}</a>
-                    {% endif %}
-                    {% endfor %}
-                </div>
-            </div>
-            <a class="w3-btn w3-hover-black w3-white w3-border w3-round-large"
-                href="/user/{{ thisuser.logonid }}/date/{{ nextday.strftime('%Y-%m-%d') }}/"><i
-                    class="fa fa-chevron-right"></i></a>
-        </div>
-    </div>
-</div>
-<div class="w3-row">
-    <div class="w3-container">
-        <div id="home_protip_welcome" class="w3-panel w3-blue protip" hidden="hidden">
-            <span class="w3-closebtn protip_close">&times;</span>
-            <h3>Welcome</h3>
-            <p>Welcome to {{campname}}! This page always shows your schedule for today. You can check out the music
-                library and request to play specific music, by clicking the <i class="fa fa-book"></i>book icon at the
-                top of your screen. You can request custom groups by using the <i class="fa fa-music"></i>music icon at
-                the top of your screen. You'll see more tips like this around the place, just click the &times; in the
-                top right to make them go away for good.</p>
-        </div>
-    </div>
-</div>
-{% if thisuser.isactive == 0 %}
-<div class="w3-row">
-    <div class="w3-container">
-        <div class="w3-panel w3-red">
-            <h3>Not Active</h3>
-            <p class="w3-hide-large">Your account is set to inactive and will not be assigned to any groups. You can
-                rectify this by going to your settings. Select the <i class="fa fa-bars"></i>Menu in the top left of
-                your screen, select <i class="fa fa-cogs"></i>Settings, set yourself to active and save.</p>
-            <p class="w3-hide-small w3-hide-medium">Your account is set to inactive and will not be assigned to any
-                groups. You can rectify this by going to your settings. Select the <i class="fa fa-cogs"></i>Settings
-                link on the left of your screen, set yourself to active and save.</p>
-        </div>
-    </div>
-</div>
-{% endif %}
-{% if unscheduled %}
-<div class="w3-row">
-    <div class="w3-container">
-        <div class="w3-panel w3-black">
-            <h3>Scheduling Not Complete</h3>
-            <p>Sessions on this day are still not finalised and may change.</p>
-        </div>
-    </div>
-</div>
-{% endif %}
-{% if currentannouncement != '' and currentannouncement != None %}
-<div class="w3-row">
-    <div class="w3-container">
-        <div class="w3-panel w3-light-gray">
-            <p>{{ currentannouncement|safe }}</p>
-        </div>
-    </div>
-</div>
-{% endif %}
-{% set afternoon = 0 %}
-<div class="w3-row">
-    <div class="w3-container w3-half">
-
-        {% for p in schedule %}
-
-        <div class="w3-card-4">
-            <header class="pointer accordion w3-container
-                {% if p.groupname =='absent' or p.starttime < thisuser.arrival or p.starttime > thisuser.departure or p.status == 'Queued' %}
-                w3-dark-gray
-                {% elif p.groupname and p.instrumentname %}
-                w3-purple
-                {% elif p.iseveryone == 1 and p.meal == 1 %}
-                w3-blue
-                {% elif p.iseveryone == 1 %}
-                w3-indigo
-                {% elif unscheduled %}
-                w3-black
-                {% else %}
-                w3-green
-                {% endif %}
-
-                ">
-                <h5>
-                    {{p.starttime.strftime('%H:%M')}}:
-
-                    {% if p.groupname == 'absent' %}
-                    Absent
-                    {% elif p.status == 'Queued' %}
-                    Pending
-                    {% elif p.groupname %}
-                    {{p.groupname}}
-                    {% elif p.iseveryone == 1 %}
-                    {{p.groupname}}
-                    {% elif unscheduled %}
-                    Check Back Later
-                    {% else %}
-                    Free Period
-                    {% endif %}
-
-                    <i class="fa fa-caret-down w3-right"></i>
-                </h5>
-            </header>
-            <div class="w3-accordion-content panel">
-                <br />
-                <div class="w3-container">
-                    {% if p.starttime < thisuser.arrival or p.starttime> thisuser.departure %}
-                        <div class="w3-container w3-red">
-                            <p class="w3-hide-large">This period is not within your account's configured dates. Go to
-                                your settings by selecting the <i class="fa fa-bars"></i>Menu in the top left of your
-                                screen, select <i class="fa fa-cogs"></i>Settings and ensure that the details there are
-                                correct.</p>
-                            <p class="w3-hide-small w3-hide-medium">This period is not within your account's configured
-                                dates. Go to your settings by using the <i class="fa fa-cogs"></i>Settings link on the
-                                left of your screen and ensure that the details there are correct.</p>
-                        </div>
-                        {% else %}
-                        <!-- If the user is absent, warn them that they won't be assigned to groups -->
-                        {% if p.groupname == "absent" %}
-                        <div class="w3-container w3-red">
-                            <h4>{{p.periodname}}</h4>
-                            {% if p.meal == 1 %}
-                            <p>You are marked absent for this period, meaning you will not be present for this meal.</p>
-                            {% else %}
-                            <p>You are marked absent for this period. You will not be allocated to any groups.</p>
-                            {% endif %}
-                        </div>
-                        <br />
-                        {% endif %}
-                        {% if unscheduled and p.iseveryone != 1 and p.groupname != 'absent' %}
-                        <div class="w3-container w3-red">
-                            <h4>Scheduling in Progress</h4>
-                            <p>Scheduling for this day is unfinished and this allocation may change.</p>
-                        </div>
-                        <br />
-                        {% endif %}
-                        {% if p.status == 'Queued' and p.groupname != 'absent' %}
-                        <div class="w3-container w3-red">
-                            <h4>Not Confirmed</h4>
-                            <p>This group is currently being filled, allocated and confirmed and may change.</p>
-                        </div>
-                        <br />
-                        {% endif %}
-                        {% if p.groupdescription and p.groupdescription|length > 0 %}
-                        {{ p.groupdescription }}<br /><br />
-                        {% endif %}
-                        <table class="w3-table">
-                            <tr>
-                                <th>Time</th>
-                                <td>{{ p.starttime.strftime('%H:%M') }} - {{ p.endtime.strftime('%H:%M') }}</td>
-                            </tr>
-                            {% if (p.ismusical == 0 or p.ismusical == 1 or p.iseveryone == 1) and p.groupname !=
-                            'absent' %}
-                            <tr>
-                                <th>Location</th>
-                                <td>{{p.locationname}}</td>
-                            </tr>
-                            {% endif %}
-                            {% if p.groupname and p.instrumentname != None and p.instrumentname %}
-                            <tr>
-                                <th>Instrument</th>
-                                <td>{{p.instrumentname}}</td>
-                            </tr>
-                            {% endif %}
-                            {% if p.groupname and p.musicname != None and p.musicname|length > 0 %}
-                            <tr>
-                                <th>Music id</th>
-                                <td><a href="/user/{{ thisuser.logonid }}/musiclibrary/details/{{ p.musicid }}/"><i
-                                            class="fa fa-book"></i>{{ p.composer }}: {{ p.musicname }}</a></td>
-                            </tr>
-                            {% elif p.groupname and p.musicwritein != '' and p.musicwritein != None and
-                            p.musicwritein|length > 0 %}
-                            <tr>
-                                <th>Music</th>
-                                <td>{{p.musicwritein}}</td>
-                            </tr>
-                            {% endif %}
-                        </table>
-                        {% endif %}
-                        <div class="w3-panel">
-                            <!-- Give the user a link to the whole period details -->
-                            <div class="w3-half w3-hide-medium">
-                                <a class="w3-btn-block w3-hover-black w3-white w3-border w3-round-large"
-                                    href="/user/{{ thisuser.logonid }}/period/{{ p.periodid }}/">Full List</a>
-                            </div>
-                            <a class="w3-btn-block w3-hover-black w3-white w3-border w3-round-large w3-hide-small w3-hide-large"
-                                href="/user/{{ thisuser.logonid }}/period/{{ p.periodid }}/">Full List</a>
-                            <!-- If this is an assigned group, show a link to the group details -->
-                            {% if p.groupname and p.ismusical == 1 and p.status == 'Confirmed' %}
-                            <div class="w3-half w3-hide-medium">
-                                <a class="w3-btn-block w3-hover-black w3-white w3-border w3-round-large"
-                                    href="/user/{{ thisuser.logonid }}/group/{{ p.groupid }}/">Group List</a>
-                            </div>
-                            <a class="w3-btn-block w3-hover-black w3-white w3-border w3-round-large w3-hide-small w3-hide-large"
-                                href="/user/{{ thisuser.logonid }}/group/{{ p.groupid }}/">Group List</a>
-                            {% endif %}
-
-                            <!-- If if the user is currently not assigned to a group, show them a button where they can mark themselves as absent -->
-                            {% if not p.groupname or p.iseveryone %}
-                            <div class="w3-half w3-hide-medium">
-                                <button id="{{ p.periodid }}" data-periodname="{{ p.periodname }}"
-                                    class="absent_request_button w3-btn-block w3-hover-black w3-white w3-border w3-round-large">Mark
-                                    Me Absent</button>
-                            </div>
-                            <button id="{{ p.periodid }}" data-periodname="{{ p.periodname }}"
-                                class="absent_request_button w3-btn-block w3-hover-black w3-white w3-border w3-round-large w3-hide-small w3-hide-large">Mark
-                                Me Absent</button>
-                            <!-- If they are currently absent, show the a button to mark themselves as present -->
-                            {% elif p.groupname == "absent" %}
-                            <div class="w3-half w3-hide-medium">
-                                <button id="{{ p.periodid }}" data-periodname="{{ p.periodname }}"
-                                    class="absent_cancel_button w3-btn-block w3-hover-black w3-white w3-border w3-round-large">Mark
-                                    Me Present</button>
-                            </div>
-                            <button id="{{ p.periodid }}" data-periodname="{{ p.periodname }}"
-                                class="absent_cancel_button w3-btn-block w3-hover-black w3-white w3-border w3-round-large w3-hide-small w3-hide-large">Mark
-                                Me Present</button>
-                            {% endif %}
-
-                            <!-- Is this user is an conductor, they can request small groups or create instrumentation -->
-                            {% if thisuser.isconductor == 1 and date > today %}
-                            <div class="w3-half w3-hide-medium">
-                                <a class="w3-btn-block w3-hover-black w3-white w3-border w3-round-large"
-                                    href="/user/{{ thisuser.logonid }}/grouprequest/conductor/{{ p.periodid }}/">+Small
-                                    Group</a>
-                            </div>
-                            <a class="w3-btn-block w3-hover-black w3-white w3-border w3-round-large w3-hide-small w3-hide-large"
-                                href="/user/{{ thisuser.logonid }}/grouprequest/conductor/{{ p.periodid }}/">+Small
-                                Group</a>
-                            <div class="w3-half w3-hide-medium">
-                                <a class="w3-btn-block w3-hover-black w3-white w3-border w3-round-large"
-                                    href="/user/{{ thisuser.logonid }}/instrumentation/{{ p.periodid }}/">Instrumentation</a>
-                            </div>
-                            <a class="w3-btn-block w3-hover-black w3-white w3-border w3-round-large w3-hide-small w3-hide-large"
-                                href="/user/{{ thisuser.logonid }}/instrumentation/{{ p.periodid }}/">Instrumentation</a>
-                            {% endif %}
-                            <!-- If this user is an admin, they can use the super editor, and create public events-->
-                            {% if thisuser.isadmin == 1 %}
-                            <div class="w3-half w3-hide-medium">
-                                <a class="w3-btn-block w3-hover-black w3-white w3-border w3-round-large"
-                                    href="/user/{{ thisuser.logonid }}/group/new/period/{{ p.periodid }}/edit/">+Full
-                                    Group</a>
-                            </div>
-                            <a class="w3-btn-block w3-hover-black w3-white w3-border w3-round-large w3-hide-small w3-hide-large"
-                                href="/user/{{ thisuser.logonid }}/group/new/period/{{ p.periodid }}/edit/">+Full
-                                Group</a>
-                            <div class="w3-half w3-hide-medium">
-                                <a class="w3-btn-block w3-hover-black w3-white w3-border w3-round-large"
-                                    href="/user/{{ thisuser.logonid }}/publicevent/{{ p.periodid }}/">Create Event</a>
-                            </div>
-                            <a class="w3-btn-block w3-hover-black w3-white w3-border w3-round-large w3-hide-small w3-hide-large"
-                                href="/user/{{ thisuser.logonid }}/publicevent/{{ p.periodid }}/">Create Event</a>
-                            {% endif %}
-                        </div>
-                </div>
-            </div>
-        </div>
-        {% if p.starttime == midday %}
-        <!-- If it's midday, make another column-->
-        </br>
-    </div>
-    <div class="w3-container w3-half">
-        {% endif %}
+{% set home = '/user/' ~ thisuser.logonid %}
+<div class="hs">
+    <nav class="hs-days no-print" aria-label="Day">
+        {% for d in dates %}
+        <a href="{{ home }}/date/{{ d.strftime('%Y-%m-%d') }}/" {% if d.date() == today.date() %}class="hs-today"{% endif %} {% if d.date() == date.date() %}aria-current="date"{% endif %}>{{ 'Today' if d.date() == today.date() else d.strftime('%a') }}<b>{{ d.day }}</b></a>
         {% endfor %}
+    </nav>
+    <h1>{% if date.date() == today.date() %}Today, {% endif %}{{ date.strftime('%A') }} {{ date.day }} {{ date.strftime('%B') }}</h1>
 
+    <div id="home_protip_welcome" class="hs-notice hs-tip protip" hidden="hidden">
+        <span class="w3-closebtn protip_close">&times;</span>
+        <b>Welcome to {{ campname }}!</b> This page always opens on your schedule for today. Tap a session to see who's in it,
+        or its <i class="fa fa-ellipsis-v"></i> to mark yourself absent. At the top of the screen, use <i class="fa fa-book"></i> to browse
+        the music library and <i class="fa fa-music"></i> to request a group.
     </div>
-</div>
-{% endblock %}
-{% block footer %}
-<div class="w3-bottom">
-    <ul class="w3-navbar w3-theme w3-animate-bottom w3-left-align">
-        <li>Last updated: {{ now.strftime('%Y-%m-%d %H:%M:%S') }}</li>
+    {% if thisuser.isactive == 0 %}
+    <div class="hs-notice hs-bad"><b>Your account is inactive</b>, so you won't be put in any groups.
+        <a href="mailto:{{ supportemailaddress }}">Contact support</a> to change this.</div>
+    {% endif %}
+    {% if schedule and (schedule[0].starttime < thisuser.arrival or schedule[-1].starttime > thisuser.departure) %}
+    <div class="hs-notice">You're booked in from {{ thisuser.arrival.strftime('%a %d %b, %H:%M') }} to {{ thisuser.departure.strftime('%a %d %b, %H:%M') }}, so you won't be put in groups outside those times.
+        <a href="mailto:{{ supportemailaddress }}">Contact support</a> if that's wrong.</div>
+    {% endif %}
+    {% if currentannouncement != '' and currentannouncement != None %}
+    <div class="hs-notice">{{ currentannouncement|safe }}</div>
+    {% endif %}
+    {% if unscheduled %}
+    <div class="hs-notice hs-warn">This day is still being scheduled, so sessions may change.</div>
+    {% endif %}
+
+    {% set live = schedule and date.date() == today.date() %}
+    <div class="hs-day {% if live %}hs-live{% endif %}">
+    {% if live %}<div class="hs-progress no-print" aria-hidden="true"><div></div></div>{% endif %}
+    <ul class="hs-list">
+        {% for p in schedule %}
+        {% set away = p.starttime < thisuser.arrival or p.starttime > thisuser.departure %}
+        {% if p.groupname == 'absent' %}{% set state = 'absent' %}
+        {% elif p.iseveryone == 1 %}{% set state = 'meal' if p.meal == 1 else 'event' %}
+        {% elif p.status == 'Queued' %}{% set state = 'pending' %}
+        {% elif p.groupid %}{% set state = 'playing' %}
+        {% else %}{% set state = 'free' %}{% endif %}
+        {% set grouplink = home ~ '/group/' ~ p.groupid ~ '/' if state in ('playing', 'pending') %}
+        {% set periodlink = home ~ '/period/' ~ p.periodid ~ '/' %}
+        {% if state == 'absent' %}{% set title = 'Absent' %}
+        {% elif state == 'pending' %}{% set title = 'Group pending' %}
+        {% elif state != 'free' %}{% set title = p.groupname or 'Unnamed group' %}
+        {% elif away %}{% set title = 'Not at camp' %}
+        {% elif unscheduled %}{% set title = 'Not scheduled yet' %}
+        {% else %}{% set title = 'Free' %}{% endif %}
+        <li class="hs-row hs-{{ state }} {% if away %}hs-away{% elif state == 'free' and unscheduled %}hs-unscheduled{% endif %}" data-start="{{ p.starttime.timestamp()|int }}" data-end="{{ p.endtime.timestamp()|int }}">
+            <a class="hs-time" href="{{ periodlink }}" aria-label="{{ p.starttime.strftime('%H:%M') }} to {{ p.endtime.strftime('%H:%M') }}, {{ p.periodname }}"><b>{{ p.starttime.strftime('%H:%M') }}</b><span>{{ p.endtime.strftime('%H:%M') }}</span></a>
+            <div class="hs-main">
+                <a class="hs-title" href="{{ grouplink or periodlink }}">{{ title }}</a>
+                <span class="hs-badge hs-when" hidden></span>
+                {% if state == 'pending' %}<span class="unconfirmed-badge">Unconfirmed</span>{% endif %}
+                {% if away and state != 'free' %}<span class="hs-badge">{{ 'Before you arrive' if p.starttime < thisuser.arrival else 'After you leave' }}</span>{% endif %}
+                {% if grouplink %}<div class="hs-sub"><a class="hs-period" href="{{ periodlink }}">{{ p.periodname }}</a></div>
+                {% elif p.periodname != title %}<div class="hs-sub">{{ p.periodname }}</div>{% endif %}
+                {% if state not in ('absent', 'free') %}
+                {% if p.musicname %}
+                <div class="hs-sub"><a href="{{ home }}/musiclibrary/details/{{ p.musicid }}/">{% if p.composer %}{{ p.composer }}: {% endif %}{{ p.musicname }}</a></div>
+                {% elif p.musicwritein %}
+                <div class="hs-sub">{{ p.musicwritein }}</div>
+                {% endif %}
+                {% if p.groupdescription %}<div class="hs-sub hs-description">{{ p.groupdescription }}</div>{% endif %}
+                {% endif %}
+            </div>
+            {% if state not in ('absent', 'free') %}
+            <div class="hs-facts">
+                {% if p.locationname and p.locationname != 'None' %}<span><i class="fa fa-map-marker-alt" title="Location"></i> {{ p.locationname }}</span>{% endif %}
+                {% if p.instrumentname %}<span class="hs-instrument"><i class="fa fa-music" title="Instrument"></i> {{ p.instrumentname }}</span>{% endif %}
+            </div>
+            {% endif %}
+            <div class="hs-options no-print">
+                <button type="button" class="hs-more" aria-expanded="false" aria-label="Options for {{ p.periodname }}, {{ p.starttime.strftime('%H:%M') }}"><i class="fa fa-ellipsis-v"></i></button>
+                <div class="hs-menu" hidden>
+                    {% if grouplink %}<a href="{{ grouplink }}"><i class="fa fa-users"></i> Who's in this group</a>{% endif %}
+                    <a href="{{ periodlink }}"><i class="fa fa-list"></i> Everyone this period</a>
+                    {% if state == 'absent' %}
+                    <button type="button" class="absent_button" data-periodid="{{ p.periodid }}" data-command="cancel"><i class="fa fa-user-check"></i> Mark me present</button>
+                    {% elif state in ('free', 'meal', 'event') %}
+                    <button type="button" class="absent_button" data-periodid="{{ p.periodid }}" data-command="confirm"><i class="fa fa-user-times"></i> Mark me absent</button>
+                    {% endif %}
+                    <!-- conductors can request small groups or create instrumentation, admins can use the full editor and create public events -->
+                    {% set canconduct = thisuser.isconductor == 1 and date > today %}
+                    {% if canconduct or thisuser.isadmin == 1 %}
+                    <p>Create in this period</p>
+                    {% if canconduct %}
+                    <a href="{{ home }}/grouprequest/conductor/{{ p.periodid }}/"><i class="fa fa-user-friends"></i> Small group</a>
+                    <a href="{{ home }}/instrumentation/{{ p.periodid }}/"><i class="fa fa-sliders-h"></i> Instrumentation</a>
+                    {% endif %}
+                    {% if thisuser.isadmin == 1 %}
+                    <a href="{{ home }}/group/new/period/{{ p.periodid }}/edit/"><i class="fa fa-plus"></i> Full group</a>
+                    <a href="{{ home }}/publicevent/{{ p.periodid }}/"><i class="fa fa-calendar-plus"></i> Event</a>
+                    {% endif %}
+                    {% endif %}
+                </div>
+            </div>
+        </li>
+        {% else %}
+        <li class="hs-notice">Nothing is scheduled on this day.</li>
+        {% endfor %}
     </ul>
+    </div>
+    <div class="hs-updated">Updated {{ now.strftime('%H:%M') }}</div>
 </div>
 {% endblock %}
+{% block footer %}{% endblock %}

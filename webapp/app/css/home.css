@@ -1,0 +1,161 @@
+/* Daily schedule. Everything is prefixed with hs- so it can't affect other pages */
+.hs {max-width: 1000px; margin: 0 auto; padding: 12px 16px 20px;}
+.hs a {text-decoration: none;}
+.hs :focus-visible {outline: 3px solid #1a73e8; outline-offset: 1px;}
+
+/* day picker */
+.hs-days {position: relative; display: flex; overflow-x: auto; margin-bottom: 10px;}
+.hs-days a {
+    flex: 1 0 52px;
+    padding: 6px 0;
+    border-bottom: 4px solid transparent;
+    background: #eee;
+    text-align: center;
+    font-size: 13px;
+    line-height: 1.35;
+    color: #444;
+}
+.hs-days a:focus-visible {outline-offset: -3px;}
+.hs-days a:hover {background: #ccc;}
+.hs-days b {display: block; font-size: 18px; color: #000;}
+.hs-days .hs-today {border-color: #9c27b0;}
+.hs-days [aria-current], .hs-days [aria-current]:hover {background: #000; color: #fff;}
+.hs-days [aria-current] b {color: #fff;}
+.hs h1 {font-size: 24px; margin: 6px 0 10px;}
+
+.hs-notice {margin: 0 0 10px; padding: 10px 12px; background: #f1f1f1; overflow-wrap: anywhere;}
+.hs-notice a {text-decoration: underline;}
+.hs-notice.hs-tip {background: #1976d2; color: #fff;}
+.hs-notice.hs-warn {background: #000; color: #fff;}
+.hs-notice.hs-bad {background: #c62828; color: #fff;}
+
+/* one solid block per period: time, what, where, instrument, options */
+.hs-day {position: relative;}
+.hs-list {list-style: none; margin: 0; padding: 0; box-shadow: 0 4px 10px rgba(0, 0, 0, .2), 0 4px 20px rgba(0, 0, 0, .19);}
+.hs-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: 50px minmax(0, 1fr) 44px;
+    column-gap: 12px;
+    align-items: center;
+    padding: 7px 4px 7px 12px;
+    background: #2e7d32;
+    color: #fff;
+}
+.hs-row + .hs-row {border-top: 1px solid rgba(255, 255, 255, .35);}
+.hs-playing {background: #9c27b0;}
+.hs-event {background: #3f51b5;}
+.hs-meal {background: #1976d2;}
+.hs-unscheduled {background: #000;}
+.hs-pending, .hs-absent, .hs-away {background: #616161;}
+.hs-playing, .hs-pending {padding-top: 12px; padding-bottom: 12px;}
+.hs-passed {background: #d9d9d9; color: #555;}
+.hs-now {box-shadow: inset 0 0 0 3px #000;}
+.hs-time {align-self: start; line-height: 1.35; font-variant-numeric: tabular-nums;}
+/* the time's link covers the left end of the row, on top of the title's link */
+.hs-time::after {content: ""; position: absolute; z-index: 1; inset: 0 auto 0 0; width: 68px;}
+.hs-time:hover::after {background: rgba(0, 0, 0, .15);}
+.hs-time:focus-visible {outline: none;}
+.hs-time:focus-visible::after {outline: 3px solid currentColor; outline-offset: -6px;}
+.hs-time b {display: block; font-size: 17px;}
+.hs-time span {font-size: 13px;}
+.hs-main {min-width: 0; overflow-wrap: anywhere;}
+.hs-title {font-size: 17px; line-height: 1.35;}
+.hs-playing .hs-title, .hs-pending .hs-title {font-size: 19px; font-weight: bold;}
+/* the title's link covers the whole row, so tapping anywhere opens it */
+.hs-title::after {content: ""; position: absolute; inset: 0;}
+.hs-title:hover::after {background: rgba(0, 0, 0, .08);}
+.hs-title:focus-visible {outline: none;}
+.hs-title:focus-visible::after {outline: 3px solid currentColor; outline-offset: -6px;}
+.hs-sub {font-size: 14px; line-height: 1.4;}
+/* events have the same description every day, so keep it to one line. The period page has all of it */
+.hs-event .hs-description, .hs-meal .hs-description {overflow: hidden; white-space: nowrap; text-overflow: ellipsis;}
+.hs-sub a {position: relative; z-index: 1; text-decoration: underline;}
+/* a bigger area to tap, without making the row taller */
+.hs-sub .hs-period {display: inline-block; margin: -5px 0; padding: 5px 14px 5px 0;}
+.hs-facts {grid-column: 2; font-size: 16px; line-height: 1.5; overflow-wrap: anywhere;}
+.hs-facts span {display: inline-block; margin-right: 14px;}
+.hs-facts .fa {width: 18px; text-align: center;}
+.hs-badge {
+    display: inline-block;
+    padding: 1px 8px;
+    background: #fff;
+    color: #000;
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: nowrap;
+    vertical-align: 2px;
+}
+.hs-badge[hidden] {display: none;}
+.hs .unconfirmed-badge {border-radius: 0; vertical-align: 2px;}
+.hs-now .hs-when {background: #000; color: #fff;}
+
+/* how far through the day it is. Only on today's page */
+.hs-live {padding-left: 18px;}
+.hs-progress {position: absolute; top: 0; bottom: 0; left: 0; width: 8px; background: #ddd;}
+.hs-progress div {position: relative; height: 0; background: #000; transition: height .5s;}
+.hs-progress div::after {
+    content: "";
+    position: absolute;
+    bottom: -7px;
+    left: 8px;
+    border: 7px solid transparent;
+    border-left-color: #000;
+}
+
+/* options menu */
+.hs-options {grid-column: 3; grid-row: 1; align-self: start;}
+.hs-more {
+    position: relative;
+    z-index: 1;
+    width: 44px;
+    height: 44px;
+    margin: -4px 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-size: 18px;
+    cursor: pointer;
+}
+.hs-more:hover, .hs-more[aria-expanded=true] {background: rgba(0, 0, 0, .25);}
+.hs-more:focus-visible {outline-color: currentColor; outline-offset: -4px;}
+.hs-menu {
+    position: absolute;
+    z-index: 2;
+    top: 48px;
+    right: 6px;
+    width: 250px;
+    padding: 6px 0;
+    border: 1px solid #ccc;
+    background: #fff;
+    color: #000;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, .25);
+}
+.hs-menu[hidden] {display: none;}
+.hs-menu.hs-up {top: auto; bottom: calc(100% - 6px);}
+.hs-menu a, .hs-menu button {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 14px;
+    border: 0;
+    background: none;
+    color: #000;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.hs-menu a:hover, .hs-menu button:hover {background: #eee;}
+.hs-menu button:disabled {opacity: .5; cursor: default;}
+.hs-menu .fa {width: 24px; color: #595959;}
+.hs-menu p {margin: 6px 0 0; padding: 8px 14px 2px; border-top: 1px solid #ddd; color: #595959; font-size: 13px;}
+.hs-updated {color: #595959; font-size: 13px; text-align: right;}
+
+@media (min-width: 760px) {
+    .hs-row {grid-template-columns: 56px minmax(0, 1fr) minmax(0, 350px) 44px;}
+    .hs-facts {grid-column: 3; display: grid; grid-template-columns: 1.5fr 1fr; column-gap: 12px;}
+    .hs-facts span {margin: 0;}
+    .hs-facts .hs-instrument {grid-column: 2;}
+    .hs-options {grid-column: 4; align-self: center;}
+}

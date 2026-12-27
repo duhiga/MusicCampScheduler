@@ -91,13 +91,9 @@ def home(logonid,inputdate='n'):
         else:
             displaydate = today
         
-        previousday = displaydate + datetime.timedelta(days=-1)
-        midday = displaydate + datetime.timedelta(hours=12)
-        nextday = displaydate + datetime.timedelta(days=1)
-
         #get an array containing the dates that the camp is running
         dates = []
-        for d in range((campendtime-campstarttime).days + 2):
+        for d in range((campendtime.date()-campstarttime.date()).days + 1):
             dates.append(campstarttime + timedelta(days=d))
 
         #get the user's schedule, an array of objects depending on the user's state during each period
@@ -114,13 +110,10 @@ def home(logonid,inputdate='n'):
                             date=displaydate,\
                             schedule=schedule, \
                             dates=dates, \
-                            previousday=previousday, \
-                            nextday=nextday, \
                             today=today, \
                             campname=getconfig('Name'), favicon=getconfig('Favicon_URL'), instrumentlist=getconfig('Instruments').split(","), supportemailaddress=getconfig('SupportEmailAddress'), \
                             currentannouncement=announcementcontent, \
                             now = datetime.datetime.now(), \
-                            midday=midday, \
                             unscheduled=unscheduled, \
                             )
 

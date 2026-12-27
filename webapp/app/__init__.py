@@ -1,5 +1,6 @@
 from flask import Flask, render_template, request, redirect, jsonify, make_response, json, request, url_for, send_from_directory, flash, after_this_request
 from collections import namedtuple
+from functools import wraps
 from werkzeug.utils import secure_filename
 import sys
 import types
@@ -1966,135 +1967,225 @@ def setup(logonid):
         else:
             return jsonify(message = message, url = 'none')
 
-#This page is viewable by the admin only, it lets them edit different objects in the database - grouptemplates, locations, periods, etc.
-@app.route('/user/<logonid>/objecteditor/<input>/', methods=["GET","POST","DELETE"])
-def objecteditor(logonid, input, objectid=None):
+#wraps the pages that let admins list and edit periods, locations and group templates. Gives the page a session and the user, turns away
+#anyone who isn't an admin, and undoes everything if something goes wrong. Problems are shown as a page on GET, and as a message otherwise
+def adminpage(page):
+    @wraps(page)
+    def wrapper(logonid, **kwargs):
+        try:
+            session = Session()
+            thisuser = getuser(session,logonid,True)
+            log('%s: user firstname:%s lastname:%s method:%s' % (page.__name__.upper(), thisuser.firstname, thisuser.lastname, request.method))
+        except Exception as ex:
+            return str(ex)
+        try:
+            if thisuser.isadmin != 1:
+                raise ValidationError('You do not have permission to view this page.')
+            return page(session,thisuser,**kwargs)
+        except Exception as ex:
+            session.rollback()
+            handle_exception(request.method, thisuser.firstname, thisuser.lastname, ex)
+            if request.method == 'GET':
+                return errorpage(thisuser,'Failed to display page. %s' % ex)
+            elif isinstance(ex, AppError):
+                return jsonify(message = str(ex), url = 'none')
+            else:
+                return jsonify(message = 'Failed to save with exception: %s. Try refreshing the page and trying again.' % ex, url = 'none')
+    return wrapper
 
+def renderadminpage(template, thisuser, **kwargs):
+    return render_template(template, \
+                            thisuser=thisuser, \
+                            campname=getconfig('Name'), favicon=getconfig('Favicon_URL'), instrumentlist=getconfig('Instruments').split(","), supportemailaddress=getconfig('SupportEmailAddress'), \
+                            **kwargs)
+
+#these read one value out of what an editor page sent, and complain in words the user will understand if it's no good
+def readname(content, key, label):
+    value = str(content.get(key) or '').strip()
+    if value == '':
+        raise ValidationError('Enter a %s.' % label)
+    return value
+
+def readnumber(content, key, label, maximum=1000):
     try:
-        session = Session()
-        thisuser = getuser(session,logonid,True)
-        log('OBJECTEDITOR: user firstname:%s lastname:%s method:%s' % (thisuser.firstname, thisuser.lastname, request.method))
-    except Exception as ex:
-        
-        return str(ex)
+        value = int(content.get(key) or 0)
+    except (TypeError, ValueError):
+        raise ValidationError('%s must be a whole number.' % label)
+    if value < 0 or value > maximum:
+        raise ValidationError('%s must be between 0 and %s.' % (label, maximum))
+    return value
 
-    try:
-        if thisuser.isadmin != 1:
-            
-            return render_template('errorpage.html', \
-                                    thisuser=thisuser, \
-                                    campname=getconfig('Name'), favicon=getconfig('Favicon_URL'), instrumentlist=getconfig('Instruments').split(","), supportemailaddress=getconfig('SupportEmailAddress'), \
-                                    errormessage = 'You do not have permission to view this page.'
-                                    )
+#saves the changes made by an editor page, and sends the user back to the list
+def finishedit(session, thisuser, listpage, message):
+    session.commit()
+    flash(message, 'success')
+    return jsonify(message = 'none', url = '/user/%s/%s/' % (thisuser.logonid, listpage))
 
-        debuglog('User requested objects with type %s' % input)
-        if input == 'grouptemplate':
-            table = 'grouptemplate'
-            type = 'Group Template'
-            objects_query = session.query(grouptemplate)
-        elif input == 'location':
-            table = 'location'
-            type = 'Location'
-            objects_query = session.query(location)
-        elif input == 'period':
-            table = 'period'
-            type = 'Period'
-            objects_query = session.query(period)
-        elif input == 'music':
-            table = 'music'
-            type = 'Music'
-            objects_query = session.query(music)
-        elif input == 'group':
-            table = 'group'
-            type = 'Group'
-            objects_query = session.query(group)
-        else:
-            
-            return render_template('errorpage.html', \
-                                thisuser=thisuser, \
-                                campname=getconfig('Name'), favicon=getconfig('Favicon_URL'), instrumentlist=getconfig('Instruments').split(","), supportemailaddress=getconfig('SupportEmailAddress'), \
-                                errormessage = 'Invalid input.'
-                                )
-        if request.method == 'GET':
-                object_dict = dict((col, getattr(objects_query.first(), col)) for col in objects_query.first().__table__.columns.keys())
-                objects = objects_query.all()
-                
-                return render_template('objecteditor.html', \
-                                    thisuser=thisuser, \
-                                    object_dict=object_dict, \
-                                    objects=objects, \
-                                    type=type, \
-                                    table=table, \
-                                    objectid=objectid, \
-                                    campname=getconfig('Name'), favicon=getconfig('Favicon_URL'), instrumentlist=getconfig('Instruments').split(","), supportemailaddress=getconfig('SupportEmailAddress'), \
-                                    )
+@app.route('/user/<logonid>/periods/')
+@adminpage
+def periodlist(session, thisuser):
+    isabsent = func.coalesce(group.groupname, '') == 'absent'
+    groupcounts = dict(session.query(group.periodid, func.count(group.groupid)).filter(~isabsent, group.periodid != None).group_by(group.periodid).all())
+    absentcounts = dict(session.query(group.periodid, func.count(groupassignment.groupassignmentid)).join(
+        groupassignment, groupassignment.groupid == group.groupid).filter(isabsent, group.periodid != None).group_by(group.periodid).all())
+    periods = session.query(period).order_by(period.starttime, period.endtime).all()
+    days = sorted(set(p.starttime.date() for p in periods if p.starttime))
+    return renderadminpage('periodlist.html', thisuser, periods=periods, days=days, groupcounts=groupcounts, absentcounts=absentcounts)
 
-        if request.method == 'POST':
-            try:
-                #format the packet received from the server as JSON
-                content = request.json
-                debuglog('Received packet for modifying %ss with content: %s' % (type, content))
-                for o in content['objects']:
-                    if o[table + 'id'] != '' and o[table + 'id'] is not None:
-                        if o[table + 'id'] == 'new':
-                            debuglog('Found a new object to create')
-                            if table == 'grouptemplate':
-                                object = grouptemplate()
-                            elif table == 'location':
-                                object = location()
-                            elif table == 'period':
-                                object = period()
-                            elif table == 'music':
-                                object = music()
-                            elif table == 'group':
-                                object = group()
-                            session.add(object)
-                        else:
-                            debuglog('Trying to find a %s object with id %s' % (table, o[table + 'id']))
-                            object = objects_query.filter(getattr(globals()[table],(table + 'id')) == o[table + 'id']).first()
-                            if object is None:
-                                session.rollback()
-                                
-                                return jsonify(message = 'Could not find one of your requested objects. This is a malformed request packet.', url = 'none')
-                        before = object.snapshot(session) if table == 'group' and o[table + 'id'] != 'new' else None
-                        for key, value in o.items():
-                            if key != table + 'id':
-                                debuglog('Changing object %s key %s to %s' % (table, key, value))
-                                setattr(object,key,value)
-                        session.merge(object)
-                        if table == 'group':
-                            notes = ['Created the group in the database editor'] if before is None else []
-                            object.addhistory(session,thisuser,before,notes)
-                        url = '/user/' + thisuser.logonid + '/objecteditor/' + table + '/'
-                        session.commit()
-                        
-                        return jsonify(message = 'none', url = url)
-            except Exception as ex:
-                session.rollback()
-                
-                return jsonify(message = 'Failed to post update with exception: %s' % ex, url = url)
+#the times of a period can only be changed while there are no groups in it, apart from the group that holds the people marked absent.
+#If they do change, everyone who was marked absent is taken out, because they were absent for the old times.
+@app.route('/user/<logonid>/editperiod/<int:periodid>/', methods=['GET', 'POST'])
+@app.route('/user/<logonid>/newperiod/', methods=['GET', 'POST'])
+@adminpage
+def periodeditor(session, thisuser, periodid=None):
+    if periodid is None:
+        thisperiod = period(meal = 0)
+    elif request.method == 'POST':
+        #lock the period, so that nobody can put a group in it between us checking for groups and changing the times
+        session.query(period.periodid).filter(period.periodid == periodid).with_for_update().first()
+        thisperiod = getperiod(session,periodid)
+    else:
+        thisperiod = getperiod(session,periodid)
 
-        if request.method == 'DELETE':
-            try:
-                session.delete(objects_query.filter(getattr(globals()[table],(table + 'id')) == request.json).first())
-                url = '/user/' + thisuser.logonid + '/objecteditor/' + table + '/'
-                session.commit()
-                
-                return jsonify(message = 'none', url = url)
-            except Exception as ex:
-                session.rollback()
-                
-                return jsonify(message = 'Failed to delete object with exception %s' % ex, url = 'none')
+    groups = []
+    absentees = session.query(groupassignment).join(group, group.groupid == groupassignment.groupid).filter(
+        group.periodid == periodid, group.groupname == 'absent') if periodid is not None else None
+    if periodid is not None:
+        groups = session.query(group).filter(group.periodid == periodid, func.coalesce(group.groupname, '') != 'absent').order_by(group.groupname).all()
 
-    except Exception as ex:
-        log('Failed to execute %s for user %s %s with exception: %s.' % (request.method, thisuser.firstname, thisuser.lastname, ex))
-        message = ('Failed to execute %s with exception: %s. Try refreshing the page and trying again or contact camp administration.' % (request.method, ex))
-        session.rollback()
-        
-        if request.method == 'GET':
-            return errorpage(thisuser,'Failed to display page. %s' % ex)
-        else:
-            return jsonify(message = message, url = 'none')
+    #the times as they appear on the page
+    times = {
+        'date': thisperiod.starttime.strftime('%Y-%m-%d') if thisperiod.starttime else '',
+        'starttime': thisperiod.starttime.strftime('%H:%M') if thisperiod.starttime else '',
+        'endtime': thisperiod.endtime.strftime('%H:%M') if thisperiod.endtime else ''
+    }
+
+    if request.method == 'GET':
+        if periodid is None:
+            times['date'] = getconfig('StartTime').split()[0]
+        return renderadminpage('periodeditor.html', thisuser, thisperiod=thisperiod, times=times, groups=groups,
+                                absentcount=absentees.count() if absentees is not None else 0)
+
+    content = request.json
+    thisperiod.periodname = readname(content,'periodname','period name')
+    thisperiod.meal = readnumber(content,'meal','Meal',1)
+    message = 'Changes Saved'
+    if periodid is None or any(content.get(key) != value for key, value in times.items()):
+        if groups:
+            raise ValidationError('The times of this period can\'t be changed because there are already groups in it: %s.' % ', '.join(g.groupname or 'Unnamed group' for g in groups))
+        try:
+            starttime = datetime.datetime.strptime('%s %s' % (content.get('date'), content.get('starttime')), '%Y-%m-%d %H:%M')
+            endtime = datetime.datetime.strptime('%s %s' % (content.get('date'), content.get('endtime')), '%Y-%m-%d %H:%M')
+        except ValueError:
+            raise ValidationError('Enter a date, start time and end time.')
+        if endtime <= starttime:
+            raise ValidationError('The end time must be after the start time, on the same day.')
+        thisperiod.starttime = starttime
+        thisperiod.endtime = endtime
+        if absentees is not None:
+            removed = absentees.all()
+            for a in removed:
+                session.delete(a)
+            if removed:
+                message = 'Changes Saved. Absent markings removed: %s' % len(removed)
+    if periodid is None:
+        session.add(thisperiod)
+        session.flush()
+        #every period has a group that holds the people marked absent, the same as when periods are created in setup
+        session.add(group(groupname = 'absent', periodid = thisperiod.periodid, ismusical = 0, status = 'Confirmed', requesttime = datetime.datetime.now(), minimumlevel = 0, maximumlevel = 0))
+        message = 'Period Created'
+    return finishedit(session,thisuser,'periods',message)
+
+@app.route('/user/<logonid>/locations/')
+@adminpage
+def locationlist(session, thisuser):
+    return renderadminpage('locationlist.html', thisuser, locations=session.query(location).order_by(location.locationname).all())
+
+@app.route('/user/<logonid>/editlocation/<int:locationid>/', methods=['GET', 'POST'])
+@app.route('/user/<logonid>/newlocation/', methods=['GET', 'POST'])
+@adminpage
+def locationeditor(session, thisuser, locationid=None):
+    instrumentlist = getconfig('Instruments').split(",")
+    if locationid is None:
+        thislocation = location(capacity = 0, autoallocate = 1, **{i: 1 for i in instrumentlist})
+    else:
+        thislocation = getlocation(session,locationid)
+    #the app looks for the location called None by its name, and lets any number of groups use it at once
+    isreserved = thislocation.locationname == 'None'
+
+    if request.method == 'GET':
+        return renderadminpage('locationeditor.html', thisuser, thislocation=thislocation, isreserved=isreserved)
+
+    content = request.json
+    locationname = readname(content,'locationname','location name')
+    if isreserved and locationname != 'None':
+        raise ValidationError('The location called None can\'t be renamed. It is used for groups that don\'t have a location.')
+    if session.query(location.locationid).filter(func.lower(location.locationname) == locationname.lower(), location.locationid != (locationid or 0)).first() is not None:
+        raise ValidationError('There is already a location called %s.' % locationname)
+    thislocation.locationname = locationname
+    thislocation.capacity = readnumber(content,'capacity','Capacity',100000)
+    thislocation.autoallocate = readnumber(content,'autoallocate','Allocate automatically',1)
+    for i in instrumentlist:
+        setattr(thislocation,i,readnumber(content,i,i,1))
+    session.add(thislocation)
+    return finishedit(session,thisuser,'locations','Location Created' if locationid is None else 'Changes Saved')
+
+@app.route('/user/<logonid>/grouptemplates/')
+@adminpage
+def grouptemplatelist(session, thisuser):
+    instrumentlist = getconfig('Instruments').split(",")
+    templates = []
+    for t in session.query(grouptemplate).order_by(grouptemplate.grouptemplatename).all():
+        chairs = [(i, int(getattr(t,i) or 0)) for i in instrumentlist]
+        templates.append({
+            'template': t,
+            'players': sum(n for i, n in chairs),
+            'instrumentation': ', '.join('%s %s' % (n, i) for i, n in chairs if n > 0)
+        })
+    return renderadminpage('grouptemplatelist.html', thisuser, templates=templates)
+
+@app.route('/user/<logonid>/editgrouptemplate/<int:grouptemplateid>/', methods=['GET', 'POST'])
+@app.route('/user/<logonid>/newgrouptemplate/', methods=['GET', 'POST'])
+@adminpage
+def grouptemplateeditor(session, thisuser, grouptemplateid=None):
+    instrumentlist = getconfig('Instruments').split(",")
+    maximumlevel = int(getconfig('MaximumLevel'))
+    if grouptemplateid is None:
+        nolocation = session.query(location.locationid).filter(location.locationname == 'None').first()
+        thistemplate = grouptemplate(size = 'S', defaultlocationid = nolocation.locationid if nolocation else None)
+    else:
+        thistemplate = getgrouptemplate(session,grouptemplateid)
+
+    if request.method == 'GET':
+        return renderadminpage('grouptemplateeditor.html', thisuser, thistemplate=thistemplate, maximumlevel=maximumlevel,
+                                locations=session.query(location).order_by(location.locationname).all())
+
+    content = request.json
+    name = readname(content,'grouptemplatename','template name')
+    #the group request page finds templates by their name
+    if session.query(grouptemplate.grouptemplateid).filter(func.lower(grouptemplate.grouptemplatename) == name.lower(), grouptemplate.grouptemplateid != (grouptemplateid or 0)).first() is not None:
+        raise ValidationError('There is already a group template called %s.' % name)
+    if content.get('size') not in ('S', 'L'):
+        raise ValidationError('Choose a size.')
+    #0 means that the level is worked out from the players in the group
+    minlevel = readnumber(content,'minimumlevel','Minimum level',maximumlevel)
+    maxlevel = readnumber(content,'maximumlevel','Maximum level',maximumlevel)
+    if minlevel and maxlevel and minlevel > maxlevel:
+        raise ValidationError('The minimum level can\'t be higher than the maximum level.')
+    chairs = {i: readnumber(content,i,i) for i in instrumentlist}
+    #a template without players would match every group that has no instruments
+    if sum(chairs.values()) == 0:
+        raise ValidationError('Add at least one player to the instrumentation.')
+    thislocation = getlocation(session,readnumber(content,'defaultlocationid','Default location',2147483647) or None)
+    thistemplate.grouptemplatename = name
+    thistemplate.size = content['size']
+    thistemplate.minimumlevel = minlevel
+    thistemplate.maximumlevel = maxlevel
+    thistemplate.defaultlocationid = thislocation.locationid if thislocation is not None else None
+    for i, n in chairs.items():
+        setattr(thistemplate,i,n)
+    session.add(thistemplate)
+    return finishedit(session,thisuser,'grouptemplates','Group Template Created' if grouptemplateid is None else 'Changes Saved')
 
 #The catering page displays all periods flagged as a meal, along with numbers and dietary requirements
 @app.route('/user/<logonid>/catering/')

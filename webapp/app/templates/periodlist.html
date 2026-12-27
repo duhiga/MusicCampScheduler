@@ -1,0 +1,69 @@
+{% extends "layout.html" %}
+{% block title %}Periods - {{ campname }}{% endblock %}
+{% block head %}
+<script src="/js/adminlist.js"></script>
+{% endblock %}
+{% block navbar %}
+<li class="w3-opennav w3-right">
+    <a href="/user/{{ thisuser.logonid }}/newperiod/" class="w3-hover-white w3-large w3-theme-l1" title="New Period"><i class="fa fa-plus"></i></a>
+</li>
+{% endblock %}
+{% block breadcrumbs %}
+<li class="w3-hide-small"><a href="#" class="w3-hover-white">Periods</a></li>
+{% endblock %}
+{% block sidenav %}
+<h4><b>Tools</b></h4>
+<a href="/user/{{ thisuser.logonid }}/newperiod/" class="w3-hover-black"><i class="fa fa-plus"></i> New Period</a>
+{% endblock %}
+{% block content %}
+<div class="w3-row">
+    <div class="w3-container">
+        <h2>Periods (<span id="number"></span>)</h2>
+        <p><input type="text" placeholder="Type to search..." class="w3-input w3-border" id="search" aria-label="Search"></p>
+        <div class="w3-row-padding" style="margin:0 -8px 16px">
+            <div class="w3-half">
+                <label for="filter_day">Day</label>
+                <select class="list_filter w3-select w3-border" id="filter_day" data-filter="day">
+                    <option value="">All days</option>
+                    {% for d in days %}
+                    <option value="{{ d }}">{{ d.strftime('%A %d %b') }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="w3-half">
+                <label for="filter_meal">Type</label>
+                <select class="list_filter w3-select w3-border" id="filter_meal" data-filter="meal">
+                    <option value="">Meals and other periods</option>
+                    <option value="1">Meals only</option>
+                    <option value="0">Other periods only</option>
+                </select>
+            </div>
+        </div>
+        <table style="width:100%" class="w3-hoverable tablesorter border-table">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Day</th>
+                    <th>Time</th>
+                    <th class="w3-hide-small">Meal</th>
+                    <th class="w3-hide-small">Groups</th>
+                    <th class="w3-hide-small">Absent</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for p in periods %}
+                <tr class="searchable pointer" data-href="/user/{{ thisuser.logonid }}/editperiod/{{ p.periodid }}/" data-day="{{ p.starttime.date() if p.starttime }}" data-meal="{{ 1 if p.meal == 1 else 0 }}" data-search="{{ p.periodname or '' }} {{ p.starttime.strftime('%A %d %b %H:%M') if p.starttime }}">
+                    <td><a href="/user/{{ thisuser.logonid }}/editperiod/{{ p.periodid }}/">{{ p.periodname or 'Unnamed period' }}</a></td>
+                    <td data-sort="{{ p.starttime or '' }}">{{ p.starttime.strftime('%a %d %b') if p.starttime }}</td>
+                    <td>{{ p.starttime.strftime('%H:%M') if p.starttime }}-{{ p.endtime.strftime('%H:%M') if p.endtime }}</td>
+                    <td class="w3-hide-small">{% if p.meal == 1 %}Yes{% else %}No{% endif %}</td>
+                    <td class="w3-hide-small">{{ groupcounts.get(p.periodid, 0) }}</td>
+                    <td class="w3-hide-small">{{ absentcounts.get(p.periodid, 0) }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+{% block footer %}{% endblock %}

@@ -1,0 +1,72 @@
+{% extends "layout.html" %}
+{% block title %}{% if thistemplate.grouptemplateid is none %}New Group Template{% else %}Edit Group Template{% endif %} - {{ campname }}{% endblock %}
+{% block head %}
+<script>
+    function validate(ob) {
+        return $.trim(ob.val()) != '';
+    }
+</script>
+{% endblock %}
+{% block breadcrumbs %}
+<li class="w3-hide-small"><a href="/user/{{ thisuser.logonid }}/grouptemplates/" class="w3-hover-white">Group Templates</a></li>
+{% endblock %}
+{% block sidenav %}
+<div class="submit_hide">
+    <h4><b>Submit</b></h4>
+    <a href="#" class="w3-hover-black submit_button" data-submittype="submit" data-method="POST"><i class="fa fa-check save_icon"></i><i class="fa fa-circle-notch fa-spin spin_icon"></i> Submit</a>
+</div>
+{% endblock %}
+{% block content %}
+<div class="w3-row">
+    <div class="w3-container">
+        <h2>{% if thistemplate.grouptemplateid is none %}New Group Template{% else %}Edit Group Template{% endif %}</h2>
+        <p>
+            <label for="grouptemplatename">Template Name</label>
+            <input type="text" class="form-attribute form-validate w3-input w3-border" id="grouptemplatename" value="{{ thistemplate.grouptemplatename or '' }}">
+        </p>
+        <p>
+            <label for="size">Size</label>
+            <select class="form-attribute w3-select w3-border" id="size">
+                <option value="S">Small - offered when requesting a group</option>
+                <option value="L" {% if thistemplate.size == 'L' %}selected="selected"{% endif %}>Large - offered on the conductor's instrumentation page</option>
+            </select>
+        </p>
+        <p>
+            <label for="minimumlevel">Minimum Level</label>
+            <select class="form-attribute w3-select w3-border" id="minimumlevel">
+                <option value="0">Auto</option>
+                {% for n in range(1, maximumlevel + 1) %}
+                <option value="{{ n }}" {% if thistemplate.minimumlevel == n %}selected="selected"{% endif %}>{{ n }}</option>
+                {% endfor %}
+            </select>
+        </p>
+        <p>
+            <label for="maximumlevel">Maximum Level</label>
+            <select class="form-attribute w3-select w3-border" id="maximumlevel">
+                <option value="0">Auto</option>
+                {% for n in range(1, maximumlevel + 1) %}
+                <option value="{{ n }}" {% if thistemplate.maximumlevel == n %}selected="selected"{% endif %}>{{ n }}</option>
+                {% endfor %}
+            </select>
+        </p>
+        <p>
+            <label for="defaultlocationid">Default Location</label>
+            <select class="form-attribute w3-select w3-border" id="defaultlocationid">
+                <option value=""></option>
+                {% for l in locations %}
+                <option value="{{ l.locationid }}" {% if thistemplate.defaultlocationid == l.locationid %}selected="selected"{% endif %}>{{ l.locationname }}</option>
+                {% endfor %}
+            </select>
+        </p>
+        <h3>Instrumentation</h3>
+        <div class="w3-row-padding" style="margin:0 -8px">
+            {% for i in instrumentlist %}
+            <div class="w3-col s6 m4 l3">
+                <label for="{{ i }}">{{ i }}</label>
+                <input type="number" min="0" class="form-attribute form-validate w3-input w3-border" id="{{ i }}" value="{{ thistemplate[i] or 0 }}">
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}

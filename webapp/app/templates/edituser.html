@@ -270,6 +270,10 @@
                             <td>Arrival</td>
                             <td>
                                 <select id="arrival" class="form-attribute w3-select w3-border">
+                                    {# keep the time this user already has if no period starts at it any more, so that saving the page does not change it #}
+                                    {% if targetuser.arrival and targetuser.arrival not in periods|map(attribute='starttime')|list %}
+                                    <option value="{{ targetuser.arrival }}" selected="selected">{{ targetuser.arrival.strftime('%d %b: %H:%M') }}</option>
+                                    {% endif %}
                                     {% for p in periods %}
                                     {% if targetuser.userid != None and p.starttime == targetuser.arrival %}
                                     <option value="{{ p.starttime }}" selected="selected">{{ p.starttime.strftime('%d %b') }}: {{ p.periodname }}</option>
@@ -286,6 +290,10 @@
                             <td>Departure</td>
                             <td>
                                 <select id="departure" class="form-attribute w3-select w3-border">
+                                    {# keep the time this user already has if no period starts at it any more, so that saving the page does not change it #}
+                                    {% if targetuser.departure and targetuser.departure not in periods|map(attribute='starttime')|list %}
+                                    <option value="{{ targetuser.departure }}" selected="selected">{{ targetuser.departure.strftime('%d %b: %H:%M') }}</option>
+                                    {% endif %}
                                     {% for p in periods %}
                                     {% if targetuser.userid != None and p.starttime == targetuser.departure %}
                                     <option value="{{ p.starttime }}" selected="selected">{{ p.starttime.strftime('%d %b') }}: {{ p.periodname }}</option>

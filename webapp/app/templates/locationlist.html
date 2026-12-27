@@ -1,0 +1,46 @@
+{% extends "layout.html" %}
+{% block title %}Locations - {{ campname }}{% endblock %}
+{% block head %}
+<script src="/js/adminlist.js"></script>
+{% endblock %}
+{% block navbar %}
+<li class="w3-opennav w3-right">
+    <a href="/user/{{ thisuser.logonid }}/newlocation/" class="w3-hover-white w3-large w3-theme-l1" title="New Location"><i class="fa fa-plus"></i></a>
+</li>
+{% endblock %}
+{% block breadcrumbs %}
+<li class="w3-hide-small"><a href="#" class="w3-hover-white">Locations</a></li>
+{% endblock %}
+{% block sidenav %}
+<h4><b>Tools</b></h4>
+<a href="/user/{{ thisuser.logonid }}/newlocation/" class="w3-hover-black"><i class="fa fa-plus"></i> New Location</a>
+{% endblock %}
+{% block content %}
+<div class="w3-row">
+    <div class="w3-container">
+        <h2>Locations (<span id="number"></span>)</h2>
+        <p><input type="text" placeholder="Type to search..." class="w3-input w3-border" id="search" aria-label="Search"></p>
+        <table style="width:100%" class="w3-hoverable tablesorter border-table">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Capacity</th>
+                    <th class="w3-hide-small">Allocate Automatically</th>
+                    <th class="w3-hide-small">Instruments Not Allowed</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for l in locations %}
+                <tr class="searchable pointer" data-href="/user/{{ thisuser.logonid }}/editlocation/{{ l.locationid }}/" data-search="{{ l.locationname or '' }}">
+                    <td><a href="/user/{{ thisuser.logonid }}/editlocation/{{ l.locationid }}/">{{ l.locationname or 'Unnamed location' }}</a></td>
+                    <td data-sort="{{ l.capacity or 0 }}">{{ l.capacity or 'Not set' }}</td>
+                    <td class="w3-hide-small">{% if l.autoallocate == 1 %}Yes{% else %}No{% endif %}</td>
+                    <td class="w3-hide-small">{% for i in instrumentlist if l[i] == 0 %}{{ i }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+{% block footer %}{% endblock %}

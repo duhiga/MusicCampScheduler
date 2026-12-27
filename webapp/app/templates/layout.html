@@ -366,17 +366,10 @@
         <a href="/user/{{ thisuser.logonid }}/useradmin/" class="w3-hover-black"><i class="fa fa-universal-access"></i> User Administration</a>
         <a href="/user/{{ thisuser.logonid }}/catering/" class="w3-hover-black"><i class="fa fa-utensils"></i> Catering</a>
         <a href="/user/{{ thisuser.logonid }}/billing/" class="w3-hover-black"><i class="fa fa-credit-card"></i> Billing</a>
-        <a class="accordion" href="javascript:void(0)">
-            Database Editor <i class="fa fa-caret-down w3-right"></i>
-        </a>
-        <div id="editor" class="w3-accordion-content w3-card-4 panel">
-            <a href="/user/{{ thisuser.logonid }}/setup/" class="w3-hover-black"><i class="fa fa-wrench"></i> Initial Setup</a>
-            <a href="/user/{{ thisuser.logonid }}/objecteditor/grouptemplate/" class="w3-hover-black">Group Templates</a>
-            <a href="/user/{{ thisuser.logonid }}/objecteditor/location/" class="w3-hover-black">Locations</a>
-            <a href="/user/{{ thisuser.logonid }}/objecteditor/period/" class="w3-hover-black">Periods</a>
-            <a href="/user/{{ thisuser.logonid }}/objecteditor/music/" class="w3-hover-black">Musics</a>
-            <a href="/user/{{ thisuser.logonid }}/objecteditor/group/" class="w3-hover-black">Groups</a>
-        </div>
+        <a href="/user/{{ thisuser.logonid }}/periods/" class="w3-hover-black"><i class="fa fa-clock"></i> Periods</a>
+        <a href="/user/{{ thisuser.logonid }}/locations/" class="w3-hover-black"><i class="fa fa-map-marker-alt"></i> Locations</a>
+        <a href="/user/{{ thisuser.logonid }}/grouptemplates/" class="w3-hover-black"><i class="fa fa-users"></i> Group Templates</a>
+        <a href="/user/{{ thisuser.logonid }}/setup/" class="w3-hover-black"><i class="fa fa-wrench"></i> Initial Setup</a>
         {% endif %}
     </nav>
 

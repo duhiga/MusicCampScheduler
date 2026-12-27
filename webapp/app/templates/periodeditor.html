@@ -1,0 +1,73 @@
+{% extends "layout.html" %}
+{% block title %}{% if thisperiod.periodid is none %}New Period{% else %}Edit Period{% endif %} - {{ campname }}{% endblock %}
+{% block head %}
+<script>
+    function validate(ob) {
+        if (ob.attr('id') == 'endtime' && $('#starttime').val() != '' && ob.val() <= $('#starttime').val() && !ob.prop('disabled')) {
+            return false;
+        }
+        return $.trim(ob.val()) != '';
+    }
+
+    //warn the user about losing the absent markings as soon as the times are different from the saved ones
+    $(document).on('input change', '.period_time', function () {
+        var changed = $('.period_time').filter(function () {
+            return $(this).val() != this.defaultValue;
+        }).length > 0;
+        $('#absent_warning').toggle(changed);
+    });
+</script>
+{% endblock %}
+{% block breadcrumbs %}
+<li class="w3-hide-small"><a href="/user/{{ thisuser.logonid }}/periods/" class="w3-hover-white">Periods</a></li>
+{% endblock %}
+{% block sidenav %}
+<div class="submit_hide">
+    <h4><b>Submit</b></h4>
+    <a href="#" class="w3-hover-black submit_button" data-submittype="submit" data-method="POST"><i class="fa fa-check save_icon"></i><i class="fa fa-circle-notch fa-spin spin_icon"></i> Submit</a>
+</div>
+{% endblock %}
+{% block content %}
+<div class="w3-row">
+    <div class="w3-container">
+        <h2>{% if thisperiod.periodid is none %}New Period{% else %}Edit Period{% endif %}</h2>
+        <p>
+            <label for="periodname">Period Name</label>
+            <input type="text" class="form-attribute form-validate w3-input w3-border" id="periodname" value="{{ thisperiod.periodname or '' }}">
+        </p>
+        <p>
+            <label for="meal">Meal</label>
+            <select class="form-attribute w3-select w3-border" id="meal">
+                <option value="0">No</option>
+                <option value="1" {% if thisperiod.meal == 1 %}selected="selected"{% endif %}>Yes</option>
+            </select>
+        </p>
+        {% if groups %}
+        <div class="w3-panel w3-blue">
+            <p>
+                The times can't be changed because there are already groups in this period:
+                {% for g in groups %}<a href="/user/{{ thisuser.logonid }}/group/{{ g.groupid }}/">{{ g.groupname or 'Unnamed group' }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+            </p>
+        </div>
+        {% endif %}
+        <p>
+            <label for="date">Date</label>
+            <input type="date" class="form-attribute form-validate period_time w3-input w3-border" id="date" value="{{ times.date }}" autocomplete="off" {% if groups %}disabled="disabled"{% endif %}>
+        </p>
+        <p>
+            <label for="starttime">Start Time</label>
+            <input type="time" class="form-attribute form-validate period_time w3-input w3-border" id="starttime" value="{{ times.starttime }}" autocomplete="off" {% if groups %}disabled="disabled"{% endif %}>
+        </p>
+        <p>
+            <label for="endtime">End Time</label>
+            <input type="time" class="form-attribute form-validate period_time w3-input w3-border" id="endtime" value="{{ times.endtime }}" autocomplete="off" {% if groups %}disabled="disabled"{% endif %}>
+        </p>
+        {% if thisperiod.periodid is not none and not groups %}
+        <div id="absent_warning" class="w3-panel w3-red" hidden="hidden" role="alert">
+            <h3>Warning</h3>
+            <p>You have changed the times of this period. When you submit, any absent markings for this period will be removed{% if absentcount %} ({{ absentcount }} right now){% endif %}. Anyone who is still absent will have to mark themselves absent again.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

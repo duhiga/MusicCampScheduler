@@ -125,7 +125,7 @@
                         <td>{{ p.agecategory }}</td>
                         <td>{{ p.dietaryrequirements }}</td>
                     {% else %}
-                        <td>{{ p.instrumentname }}</td>
+                        <td>{{ p.instrumentname or '' }}</td>
                         <td><a href="/user/{{ thisuser.logonid }}/group/{{ p.groupid }}/">{{ p.groupname }}</a>{% if p.status != 'Confirmed' %} <span class="unconfirmed-badge">Unconfirmed</span>{% endif %}</td>
                         <td>{{ p.locationname or '' }}</td>
                     {% endif %}

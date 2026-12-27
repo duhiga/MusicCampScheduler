@@ -15,12 +15,14 @@
 <li class="w3-hide-small"><a href="#" class="w3-hover-white">Group History</a></li>
 {% endblock %}
 {% block content %}
-{% if thisuserprimary %}
+{% if thisuserprimary or groups %}
 <div class="w3-row">
     <div class="w3-container">
         <h2>Group History</h2>
         <p>Number of times you have played so far this camp: {{ playcount }}</p>
+        {% if thisuserprimary %}
         <p>Average number for {{ thisuserprimary.instrumentname }} players: {{ average }}</p>
+        {% endif %}
         <table style="width:100%" class="tablesorter">
             <thead>
                 <tr>
@@ -50,7 +52,7 @@
                         {% endif %}
                     </td>
                     <td><a href="/user/{{ thisuser.logonid }}/group/{{ g.groupid }}/">{{ g.groupname }}</a></td>
-                    <td class="w3-hide-small">{{ g.instrumentname }}</td>
+                    <td class="w3-hide-small">{{ g.instrumentname or '' }}</td>
                     <td class="w3-hide-small">{{ g.locationname }}</td>
                     <td>
                         {% if g.status == 'Confirmed' and now > g.endtime %}
@@ -70,7 +72,7 @@
 {% else %}
 <div class="w3-row">
     <div class="w3-container">
-        <p>You have no primary instrument, so your group history cannot be shown.</p>
+        <p>You haven't been in any groups yet.</p>
     </div>
 </div>
 {% endif %}

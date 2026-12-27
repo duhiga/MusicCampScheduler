@@ -209,8 +209,9 @@ def grouppage(logonid,groupid):
         players = session.query(user.userid, user.firstname, user.lastname, groupassignment.instrumentname).join(groupassignment).join(group).\
                                 filter(group.groupid == groupid).order_by(groupassignment.instrumentname).all()
         
-        #find the substitutes for this group
-        if thisgroup.status == 'Confirmed' and thisgroup.iseveryone != 1 and thisgroup.groupname != 'absent':
+        #find the substitutes for this group. Anyone can take a place that has no instrument, so those aren't listed
+        hasinstruments = any(p.instrumentname for p in players)
+        if hasinstruments and thisgroup.status == 'Confirmed' and thisgroup.iseveryone != 1 and thisgroup.groupname != 'absent':
             minimumlevel = thisgroup.getminlevel(session)
             maximumlevel = thisgroup.getmaxlevel(session)
             #get the list of instruments played in this group and removes duplicates to be used as a subquery later
@@ -245,6 +246,7 @@ def grouppage(logonid,groupid):
                             thisgroup=thisgroup, \
                             players=players, \
                             substitutes=substitutes, \
+                            hasinstruments=hasinstruments, \
                             thisuser=thisuser, \
                             thislocation=thislocation, \
                             thismusic=thismusic, \
@@ -339,17 +341,20 @@ def editgroup(logonid,groupid,periodid=None):
                                 ).outerjoin(instrument, and_(instrument.userid == user.userid, instrument.instrumentname == groupassignment.instrumentname)
                                 ).filter(groupassignment.groupid == thisgroup.groupid).order_by(groupassignment.groupassignmentid).all()
             instruments = getconfig('Instruments').split(",")
+            counts = {i: int(getattr(thisgroup,i) or 0) for i in instruments}
+            counts[NOINSTRUMENT] = int(thisgroup.noinstrument or 0)
 
             #everything the editor's javascript needs to draw the group
             editordata = {
                 'instruments': instruments,
                 'maximumlevel': int(getconfig('MaximumLevel')),
-                'counts': {i: int(getattr(thisgroup,i) or 0) for i in instruments},
+                'noinstrument': NOINSTRUMENT,
+                'counts': counts,
                 'groupplayers': [{
                     'userid': p.userid,
                     'name': '%s %s' % (p.firstname or '', p.lastname or ''),
                     'agecategory': p.agecategory or '',
-                    'instrumentname': p.instrumentname,
+                    'instrumentname': showinstrument(p.instrumentname),
                     'level': p.level,
                     'isprimary': p.isprimary
                 } for p in thisgroupplayers],
@@ -469,7 +474,7 @@ def editgroup(logonid,groupid,periodid=None):
                     if currentassignment is not None:
                         #if the player is already playing in something, we have a clash and we have to exit completely. This may happen if multiple people are creating groups at the same time.
                         if currentassignment.groupid != thisgroup.groupid:
-                            raise Exception('Found a clash for %s. They are already playing %s in %s. Refresh the page and try again.' % (playeruser.firstname, currentassignment.instrumentname, currentassignment.groupname))
+                            raise Exception('Found a clash for %s. They are already %sin %s. Refresh the page and try again.' % (playeruser.firstname, 'playing %s ' % currentassignment.instrumentname if currentassignment.instrumentname else '', currentassignment.groupname))
                     #if we found a player and no clash, we can assign this player to the group
                     if playeruser is None:
                         url = ('/user/' + str(thisuser.logonid) + '/')
@@ -479,7 +484,7 @@ def editgroup(logonid,groupid,periodid=None):
                         if playeruser.isactive != 1 or (thisperiod is not None and (playeruser.arrival > thisperiod.starttime or playeruser.departure < thisperiod.endtime)):
                             raise Exception('The user %s %s is set to inactive and they cannot be assigned. Refresh the page and try again with a different user.' % (playeruser.firstname, playeruser.lastname))
                         else:
-                            playergroupassignment = groupassignment(userid = playeruser.userid, groupid = thisgroup.groupid, instrumentname = p['instrumentname'])
+                            playergroupassignment = groupassignment(userid = playeruser.userid, groupid = thisgroup.groupid, instrumentname = readinstrument(p['instrumentname']))
                             session.add(playergroupassignment)
 
             if thisgroup.status == 'Confirmed' and (
@@ -582,7 +587,7 @@ def autofillgroup(logonid,groupid):
         for i in getconfig('Instruments').split(","):
             setattr(draft,i,int(content.get(i) or 0))
         assignment = namedtuple('assignment', ['userid','instrumentname'])
-        assignments = [assignment(p['userid'],p['instrumentname']) for p in content['objects']]
+        assignments = [assignment(p['userid'],readinstrument(p['instrumentname'])) for p in content['objects']]
         minlevel = draft.getminlevel(session,assignments)
         maxlevel = draft.getmaxlevel(session,assignments)
         if minlevel == 0 or maxlevel == 0:
@@ -1671,6 +1676,8 @@ def edituser(logonid, targetuserid):
             session.merge(targetuser)
             session.commit()
             newinstrument = False
+            if any('instrumentname' in i and isreservedinstrument(i['instrumentname']) for i in content['objects']):
+                return jsonify(message = 'Choose an instrument. "%s" is a reserved name.' % NOINSTRUMENT, url = 'none')
             #for each instrument object in the receiving packet
             for i in content['objects']:
                 if i['instrumentid'] == 'new':

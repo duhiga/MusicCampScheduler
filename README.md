@@ -36,7 +36,7 @@ Log out and back in afterwards so your user picks up the `docker` group, then `c
 cp .env.example .env
 ```
 
-Edit `.env` and set a value for every variable, including the database password and your admin UUID. Keep the admin UUID private: it is part of the URL used to administer the site.
+Edit `.env` and set a value for every variable, including the database password and your admin UUID. Keep the admin UUID private: it is part of the URL used to administer the site. `Instruments` can't include one called `None`: that name is reserved for places in a group without an instrument.
 
 Then place your `key.json` credentials file in the **repo root**, next to `docker-compose.yml`:
 

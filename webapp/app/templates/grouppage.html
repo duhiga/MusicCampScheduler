@@ -5,12 +5,16 @@
     $(document).ready(function () {
         $(function () {
             $(".tablesorter").tablesorter({
+                {% if hasinstruments %}
                 headers: {
                     2: {
                         sorter: 'scoreorder',
                     }
                 },
                 sortList: [[2, 0], [0, 0]]
+                {% else %}
+                sortList: [[0, 0]]
+                {% endif %}
             });
         });
     });
@@ -122,13 +126,19 @@
                 {% endif %}
             </table>
             {% if thisgroup.iseveryone != 1 %}
-            <h2>Players</h2>
+            <h2>{% if hasinstruments or not players %}Players{% else %}People{% endif %}</h2>
+            {% if thisperiod and thisgroup.status == 'Confirmed' and players|rejectattr('instrumentname')|list %}
+            <p>
+                {% if hasinstruments %}If you're here without an instrument and can't make it,{% else %}If you can't make it,{% endif %} anyone who is free can take your place.
+                <a href="/user/{{ thisuser.logonid }}/period/{{ thisperiod.periodid }}/">See who's free</a>
+            </p>
+            {% endif %}
             <table style="width:100%" class="player_table border-table tablesorter">
                 <thead>
                     <tr>
                         <th>First Name</th>
                         <th>Last Name</th>
-                        <th>Instrument</th>
+                        {% if hasinstruments %}<th>Instrument</th>{% endif %}
                     </tr>
                 </thead>
                 <tbody class="zebra-table">
@@ -136,7 +146,7 @@
                     <tr>
                         <td>{{ p.firstname }}</td>
                         <td>{{ p.lastname }}</td>
-                        <td>{{ p.instrumentname }}</td>
+                        {% if hasinstruments %}<td>{{ p.instrumentname or '' }}</td>{% endif %}
                     </tr>
                     {% endfor %}
                 </tbody>

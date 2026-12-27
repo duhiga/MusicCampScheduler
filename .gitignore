@@ -231,3 +231,8 @@ ModelManifest.xml
 
 # the dockerfile containing sensitive information
 /postgresql/Dockerfile
+tmp/
+ai-guide.md
+
+# database backups taken by scripts/schedule.py. They contain personal details and everyone's login links
+/backups/

@@ -28,7 +28,45 @@
         });
     });
 
+    //shows how the latest batch of emails is going, and keeps checking until it's done
+    function checkemailstatus() {
+        $.ajax({
+            url: '/user/{{ thisuser.logonid }}/email/status/',
+            cache: false,
+            success: function (data) {
+                if (data.state == 'none') {
+                    return;
+                }
+                var text;
+                if (data.state == 'sending') {
+                    text = 'Sending emails: ' + data.done + ' of ' + data.total + ' done. You can leave this page, sending will continue.';
+                }
+                else if (data.state == 'finished') {
+                    text = 'Latest batch of emails finished at ' + data.lastupdate + ': ' + data.sent + ' of ' + data.total + ' sent.';
+                }
+                else {
+                    text = 'Latest batch of emails was interrupted at ' + data.lastupdate + ': ' + data.sent + ' of ' + data.total + ' sent. Select the users below that were missed to email them again.';
+                }
+                $('#email_status_text').text(text);
+                $('#email_status_problems').empty();
+                $.each(data.problems, function (i, problem) {
+                    $('#email_status_problems').append($('<li>').text(problem));
+                });
+                $('#email_status').show();
+                if (data.state == 'sending') {
+                    setTimeout(checkemailstatus, 3000);
+                }
+            },
+            error: function () {
+                //probably a brief connection problem, so try again
+                setTimeout(checkemailstatus, 10000);
+            },
+        });
+    }
+
     $(document).ready(function () {
+
+        checkemailstatus();
 
         $('#number').val($('tr:visible').length - 1).change();
 
@@ -78,6 +116,10 @@
 {% block content %}
 <div class="w3-row">
     <div class="w3-container">
+        <div id="email_status" class="w3-panel w3-border" style="display:none">
+            <p id="email_status_text"></p>
+            <ul id="email_status_problems"></ul>
+        </div>
         <p>Number of users found: <input type="text" disabled="disabled" id="number"/></p>
         <p>Search prefixes: 'Firstname:*', 'Lastname:*', 'Playcount:*', 'Admin', 'Accouncer', 'Conductor'.</p>
         <p><input type="text" placeholder="Type to search..." class="w3-input w3-border" id="search" value=""></p>

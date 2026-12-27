@@ -13,6 +13,11 @@ class ValidationError(AppError):
     log_level = "warning"
     pass
 
+#someone else changed the same thing first, so this change can't be saved. The message is shown to the user as it is
+class ConflictError(AppError):
+    log_level = "info"
+    pass
+
 class CriticalError(AppError):
     log_level = "critical"
     pass

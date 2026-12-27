@@ -612,9 +612,12 @@
         if (state.fields.status === 'Confirmed' && !checkfield('locationid', 'A confirmed group needs a location.')) { return; }
         var body = buildrequest(), others = changedgroups();
         body.submittype = submittype;
+        //the server refuses to save if someone else has saved the group since this version
+        body.version = EDITOR.version;
         setbusy(true);
         request('POST', EDITOR.baseurl + 'edit/', body).then(function (data) {
             if (!data.saved) { throw new Error(data.message); }
+            EDITOR.version = data.version;
             if (others.length) {
                 //the swaps are now part of the other groups, so start again from there. Earlier changes can't be undone past this point
                 Object.keys(state.moves).forEach(function (u) {

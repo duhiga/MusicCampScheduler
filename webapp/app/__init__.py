@@ -181,6 +181,8 @@ def mark_absent(logonid,periodid,command):
         log('Failed to execute %s for user %s %s with exception: %s.' % (request.method, thisuser.firstname, thisuser.lastname, ex))
         message = ('Failed to execute %s with exception: %s. Try refreshing the page and trying again or contact camp administration.' % (request.method, ex))
         session.rollback()
+        #the home page tells the user that it didn't work if it gets an error status
+        return jsonify(message = message, url = 'none'), 409
     else:
         session.commit()
         return jsonify(message = 'success', url = 'none')
@@ -292,8 +294,10 @@ def editgroup(logonid,groupid,periodid=None):
             requestor = thisuser
         else:
             thisgroup = session.query(group).filter(group.groupid == groupid).first()
+            if thisgroup is None:
+                raise NotFoundError('This group no longer exists. Someone may have deleted it.')
             #the people in this group are away, so they can't be edited or swapped into other groups. They're only added and removed by marking them absent or present
-            if thisgroup is not None and thisgroup.groupname == 'absent':
+            if thisgroup.groupname == 'absent':
                 raise ValidationError('The absent group cannot be edited. Mark people as absent or present from their home page instead.')
             requestor = session.query(user).filter(user.userid == thisgroup.requesteduserid).first()
         if request.method == 'GET':
@@ -373,6 +377,8 @@ def editgroup(logonid,groupid,periodid=None):
                 'options': geteditoroptions(session,thisgroup,selectedperiod,thisgroup.musicid),
                 'musicid': thisgroup.musicid,
                 'locationid': thisgroup.locationid,
+                #sent back when saving, to check that nobody else has saved the group in the meantime
+                'version': thisgroup.version or 0,
                 #a group without a period is offered the first one that suits it, which isn't saved until the user saves the group
                 'suggestedperiodid': selectedperiod.periodid if currentperiod is None and selectedperiod is not None else None,
                 #a group that has already played stays in its period, so that everyone's play totals are kept
@@ -402,7 +408,10 @@ def editgroup(logonid,groupid,periodid=None):
 
         if request.method == 'DELETE':
             if groupid is not None:
+                if not lockgroups(session,thisgroup.groupid):
+                    raise ConflictError('Someone else has already deleted this group.')
                 thisgroup.delete(session)
+                session.commit()
                 url = ('/user/' + str(thisuser.logonid) + '/')
                 message = 'none'
                 flash(u'Group Deleted','message')
@@ -417,8 +426,19 @@ def editgroup(logonid,groupid,periodid=None):
             content = request.json
             #swaps with other groups are saved separately from this group's attributes
             moves = content.pop('moves', None) or []
+            #the version of the group that the user started editing from
+            loadedversion = content.pop('version', None)
             if content['groupname'] == '' or content['groupname'] == 'null' or content['groupname'] is None:
                 raise Exception('You must give this group a name before saving.')
+            #from here on, nobody else can save a group in this period (or the one this group is leaving) until we're finished
+            lockperiods(session,thisgroup.periodid,content['periodid'] if content['periodid'] != 'null' else None)
+            lockedgroups = lockgroups(session,thisgroup.groupid,*[m[key]['groupid'] for m in moves for key in ('from','to') if m[key]])
+            if groupid is not None:
+                if thisgroup not in lockedgroups:
+                    raise ConflictError('Someone else deleted this group while you were editing it.')
+                #saving replaces the whole group, so it would undo anything that was saved since the user opened the page
+                if loadedversion is None or int(loadedversion) != (thisgroup.version or 0):
+                    raise ConflictError('This group has changed since you opened it, and saving would undo those changes. Open the group in a new tab to see what changed, then refresh this page and make your changes again.')
             if content['periodid'] != '' and content['periodid'] != 'null' and content['periodid'] is not None:
                 thisperiod = getperiod(session,content['periodid'])
             else:
@@ -533,7 +553,10 @@ def editgroup(logonid,groupid,periodid=None):
     
     except Exception as ex:
         handle_exception(request.method, thisuser.firstname, thisuser.lastname, ex)
-        message = ('Failed to execute %s with exception: %s. Try refreshing the page and trying again or contact camp administration.' % (request.method, ex))
+        if isinstance(ex, ConflictError):
+            message = str(ex)
+        else:
+            message = ('Failed to execute %s with exception: %s. Try refreshing the page and trying again or contact camp administration.' % (request.method, ex))
         session.rollback()
         
         if request.method == 'GET':
@@ -1044,12 +1067,17 @@ def grouprequest(logonid,periodid=None,musicid=None):
             if conductorpage == True:
                 grouprequest.periodid = thisperiod.periodid     
         
+            #lock the period before checking whether these players are free in it
+            if conductorpage == True:
+                lockperiods(session,thisperiod.periodid)
+
             #--------MATCHMAKING SECTION-----------
+            #the matching groups are locked as they're found, so that nobody else can fill or schedule them before we've added our players
             #try to find an existing group request with the same music and instrumentation configuration as the request
             musicstatus = None
             if (content['musicid'] != '' and content['musicid'] != 'null' and content['musicid'] != None):
                 debuglog('MATCHMAKING: Found that user has requested the music to be %s' % content['musicid'])
-                matchinggroups = session.query(group).filter(group.musicid == content['musicid'], group.ismusical == 1, group.periodid == None, group.iseveryone == 0).order_by(group.requesttime).all()
+                matchinggroups = session.query(group).filter(group.musicid == content['musicid'], group.ismusical == 1, group.periodid == None, group.iseveryone == 0).order_by(group.requesttime, group.groupid).populate_existing().with_for_update().all()
                 musicstatus = 'musicid'
                 musicvalue = content['musicid']
             elif (content['musicwritein'] != '' and content['musicwritein'] != 'null' and content['musicwritein'] != None):
@@ -1057,7 +1085,7 @@ def grouprequest(logonid,periodid=None,musicid=None):
                 matchinggroups = session.query(group).filter(group.musicwritein == content['musicwritein'], group.iseveryone == 0, group.ismusical == 1, group.periodid == None)
                 for i in instrumentlist:
                     matchinggroups = matchinggroups.filter(getattr(grouprequest,i) == getattr(group,i))
-                matchinggroups = matchinggroups.order_by(group.requesttime).all()
+                matchinggroups = matchinggroups.order_by(group.requesttime, group.groupid).populate_existing().with_for_update().all()
                 musicstatus = 'musicwritein'
                 musicvalue = content['musicwritein']
             else:
@@ -1065,7 +1093,7 @@ def grouprequest(logonid,periodid=None,musicid=None):
                 matchinggroups = session.query(group).filter(group.iseveryone == 0, group.ismusical == 1, group.periodid == None)
                 for i in instrumentlist:
                     matchinggroups = matchinggroups.filter(getattr(grouprequest,i) == getattr(group,i))
-                matchinggroups = matchinggroups.order_by(group.requesttime).all()
+                matchinggroups = matchinggroups.order_by(group.requesttime, group.groupid).populate_existing().with_for_update().all()
             Match = False
             #if we found at least one matching group
             if matchinggroups is not None:
@@ -1293,11 +1321,12 @@ def groupscheduler(logonid):
                                     period.starttime > datetime.datetime.now(),
                                     ),
                                     group.lastchecked < currentdate
-                                ).all()
+                                #leave out groups that someone is saving right now. They'll be checked the next time this page is opened
+                                ).populate_existing().with_for_update(of=group, skip_locked=True).all()
                 if len(outOfDateGroups) > 0:
                     for g in outOfDateGroups:
                         g.purgeoldplayers(session)
-                    session.commit()
+                    session.flush()
                     for g in outOfDateGroups:
                         groupassigmentcount = session.query(groupassignment).filter(groupassignment.groupid == g.groupid).count()
                         if groupassigmentcount <= 0:
@@ -1861,6 +1890,8 @@ def instrumentation(logonid,periodid):
                 session = Session()
                 debuglog('Grouprequest received. Whole content of JSON returned is: %s' % content)
                 #establish the 'grouprequest' group object. This will be built up from the JSON packet, and then added to the database
+                #lock the period before checking whether the name and the conductor are free in it
+                lockperiods(session,thisperiod.periodid)
                 grouprequest = group(ismusical = 1, requesteduserid = thisuser.userid, periodid = thisperiod.periodid, status = "Queued", requesttime = datetime.datetime.now())
                 #check if a group already exists for this period with the same name
                 namecheck = session.query(group).filter(group.groupname == content['groupname'], group.periodid == thisperiod.periodid).first()

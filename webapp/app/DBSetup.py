@@ -102,11 +102,13 @@ class user(Base):
 
     #marking a user absent for a period simply assigns them to a group called "absent" during that period
     def markabsent(self,session,thisperiod):
+        lockperiods(session,thisperiod.periodid)
         absentgroup = session.query(group.groupid, group.periodid).join(period).filter(group.groupname == 'absent', period.periodid == thisperiod.periodid).first()
         if absentgroup is None:
             absentgroup = group(groupname = "absent", periodid = thisperiod.periodid)
             session.add(absentgroup)
-            session.commit()
+            #flush rather than commit: this gives us a groupid, but keeps the period locked
+            session.flush()
         self.addtogroup(session,absentgroup)
 
     #marking a user present searches for an absent listing for them, and removes it
@@ -337,14 +339,14 @@ class group(Base):
         debuglog('GETMAXLEVEL: Found maximum level of group %s to be %s' % (self.groupid,level))
         return int(level)
 
-    #deletes the group
+    #deletes the group. Doesn't commit, so that any locks are held until the caller is finished
     def delete(self, session):
         thisgroupassignments = session.query(groupassignment).filter(groupassignment.groupid == self.groupid).all()
         for a in thisgroupassignments:
             session.delete(a)
-        session.commit()
+        session.flush()
         session.delete(self)
-        session.commit()
+        session.flush()
 
     #checks if the group can be confirmed, and confirms the group
     def confirm(self, session):
@@ -411,6 +413,7 @@ class group(Base):
             before = self.snapshot(session)
             for p in oldplayers:
                 session.delete(p)
+            self.version = (self.version or 0) + 1
             self.addhistory(session,None,before,['Took out players who have left camp or are no longer active'])
         return False
 
@@ -448,6 +451,18 @@ def describechanges(before,after):
         if u in before['players'] and before['players'][u][1] != instrumentname:
             lines.append('Moved %s from %s to %s' % (name, before['players'][u][1], instrumentname))
     return lines
+
+#Locks stop two people from saving clashing groups at the same time. They are held until the session commits or rolls back.
+#Anything that checks for clashes in a period has to lock the period before it checks. The second person to save waits here for the first, then sees what they saved.
+#To avoid deadlocks, always lock periods before groups, and lock everything you need of each in one call.
+#Objects that were already loaded are refreshed, as they may have changed while we waited.
+def lockperiods(session,*periodids):
+    return session.query(period).filter(period.periodid.in_([p for p in periodids if p])
+                    ).order_by(period.periodid).populate_existing().with_for_update().all()
+
+def lockgroups(session,*groupids):
+    return session.query(group).filter(group.groupid.in_([g for g in groupids if g])
+                    ).order_by(group.groupid).populate_existing().with_for_update().all()
 
 #gets a group object from a groupid
 def getgroup(session,groupid):

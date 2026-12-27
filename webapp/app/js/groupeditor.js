@@ -31,6 +31,9 @@
     var optionsrequest = 0;
     var optionskey = '';        //the period and music that the current options are for
     var names = {music: {}, location: {}};
+    var playedmusic = {};       //userids of players who played the chosen music in a previous camp
+    var playedmusicrequest = 0;
+    var playedmusickey = '';
     var smallscreen = window.matchMedia('(max-width: 1100px)');
 
     //---------- helpers ----------
@@ -210,6 +213,7 @@
         fields.forEach(function (f) { setselect(f, state.fields[f.id]); });
         render();
         refreshoptions();
+        refreshmusicplayed();
     }
 
     function setselect(field, value) {
@@ -341,8 +345,9 @@
                     'data-chair': index, 'data-drag': userid, 'data-seated': userid,
                     title: p.name + (away ? ' is not available in this period' : swapped ? ', swapped from ' + groupname(swapped) : '')}, [
                     el('button', {type: 'button', 'class': 'ge-chair-main', 'data-action': 'pick', 'data-key': i + index,
-                        'aria-label': p.name + (i === NONE ? '' : ', ' + i) + (away ? ', not available in this period' : '') + '. Change player'}, [
+                        'aria-label': p.name + (i === NONE ? '' : ', ' + i) + (away ? ', not available in this period' : '') + (playedmusic[userid] ? ', has played this music before' : '') + '. Change player'}, [
                         badge(userid, i), el('span', {'class': 'ge-name', text: p.name}), 
+                        playedmusic[userid] ? el('span', {'class': 'ge-warn ge-music-warn', title: 'Has played this music at a previous camp', text: 'Played before'}) : null,
                         away ? el('span', {'class': 'ge-warn', 'data-group': other ? other.groupid : null, text: 'Busy'}) : null,
                         swapped ? el('span', {'class': 'ge-swapped'}, [icon('exchange-alt')]) : null]),
                     el('button', {type: 'button', 'class': 'ge-icon', 'data-action': 'remove', 'data-user': userid, 'aria-label': 'Remove ' + p.name}, [icon('times')])
@@ -517,6 +522,34 @@
             locationid.appendChild(el('option', {value: l.locationid, text: l.name + (l.capacity ? ' (holds ' + l.capacity + ')' : '')}));
         });
         setselect(locationid, state.fields.locationid);
+    }
+
+    //when the music changes, highlight anyone in this group who has played it at a previous camp
+    function refreshmusicplayed(force) {
+        var musicid = state.fields.musicid || '', number = ++playedmusicrequest;
+        if (!force && musicid === playedmusickey) { return; }
+        if (!musicid) {
+            var hadplayed = playedmusickey || Object.keys(playedmusic).length;
+            playedmusickey = '';
+            playedmusic = {};
+            if (hadplayed) { render(); }
+            return;
+        }
+        request('GET', EDITOR.baseurl + 'musicplayers/?musicid=' + encodeURIComponent(musicid)).then(function (data) {
+            if (number !== playedmusicrequest) { return; }
+            if (data.message !== 'none') { throw new Error(data.message); }
+            playedmusickey = musicid;
+            playedmusic = {};
+            (data.players || []).forEach(function (userid) { playedmusic[userid] = true; });
+            render();
+        }).catch(function (error) {
+            if (number === playedmusicrequest) {
+                playedmusickey = '';
+                playedmusic = {};
+                render();
+                notify('Could not check who has already played this music. ' + error.message, 'error');
+            }
+        });
     }
 
     function currentkey() { return state.fields.periodid + '/' + state.fields.musicid; }
@@ -1048,6 +1081,7 @@
             //replace that button halfway through the press and lose the click
             }, renderinfo);
             if (field.id === 'periodid' || field.id === 'musicid') { refreshoptions(); }
+            if (field.id === 'musicid') { refreshmusicplayed(); }
         });
     });
 
@@ -1109,4 +1143,5 @@
     renderhistory(EDITOR.history);
     $id('details').open = EDITOR.isnew || !smallscreen.matches;
     render();
+    refreshmusicplayed(true);
 })();

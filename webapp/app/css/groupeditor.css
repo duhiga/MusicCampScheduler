@@ -129,6 +129,7 @@
 .ge-chair.ge-new {background: #fff3c4; border-color: #d9a400;}
 .ge-chair.ge-unavailable {background: #fde8e8; border-color: #c00;}
 .ge-warn {color: #c00; font-size: 12px; flex: none;}
+.ge-music-warn {font-weight: bold;}
 .ge-badge {
     flex: none;
     min-width: 28px;

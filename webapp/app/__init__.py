@@ -588,6 +588,29 @@ def editgroupoptions(logonid,groupid):
     finally:
         session.rollback()
 
+#Used by the group editor when the music dropdown changes. Returns the players who have already played that music in a previous camp.
+@app.route('/user/<logonid>/group/<groupid>/musicplayers/')
+def editgroupmusicplayers(logonid,groupid):
+    session = Session()
+    try:
+        thisuser = getuser(session,logonid,True)
+    except Exception as ex:
+        return jsonify(message = str(ex))
+    try:
+        if thisuser.isadmin != 1:
+            raise Exception('You do not have permission to do this')
+        thisgroup = group() if groupid == 'new' else getgroup(session,groupid)
+        musicid = request.args.get('musicid') or None
+        if musicid is not None:
+            musicid = int(musicid)
+        players = getmusicplayersfrompreviouscamps(session,thisgroup,musicid)
+        return jsonify(message = 'none', musicid = musicid, players = players)
+    except Exception as ex:
+        handle_exception(request.method, thisuser.firstname, thisuser.lastname, ex)
+        return jsonify(message = 'Could not check who has already played this music. %s' % ex, players = [])
+    finally:
+        session.rollback()
+
 #Used by the group editor to find players for the empty chairs in the group as it currently appears on the page.
 #Returns the suggested players and doesn't save anything - the user can keep editing and save when they're ready.
 @app.route('/user/<logonid>/group/<groupid>/autofill/', methods=['POST'])

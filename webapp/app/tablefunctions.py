@@ -281,6 +281,23 @@ def autofill(session, thisgroup, thisperiod, primary_only, assignments, excluded
     return final_list
 
 
+# Returns the userids of the players who have already played this piece of music in a previous camp.
+# A previous camp is any period that started before the current camp's configured StartTime.
+def getmusicplayersfrompreviouscamps(session, thisgroup, musicid, campstart=None):
+    if musicid is None or musicid == '':
+        return []
+    if campstart is None:
+        campstart = datetime.datetime.strptime(getconfig('StartTime'), '%Y-%m-%d %H:%M')
+    query = session.query(groupassignment.userid).join(group).join(period).filter(
+        group.ismusical == 1,
+        group.musicid == musicid,
+        period.starttime < campstart
+    )
+    if getattr(thisgroup, 'groupid', None) is not None:
+        query = query.filter(group.groupid != thisgroup.groupid)
+    return [str(row.userid) for row in query.distinct().all()]
+
+
 # Finds everything the group editor offers for a given period: the music and locations that aren't being used by another group, and every player.
 # Players in another group have that group's id and their instrument in it, and the details of those groups are returned as well.
 # If there is no period selected, everything active is returned.

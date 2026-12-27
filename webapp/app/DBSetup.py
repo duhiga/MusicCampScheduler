@@ -661,6 +661,17 @@ def getannouncement(session,announcementid):
         else:
             return thisannouncement
 
+#an invite email that was sent as part of a batch from the user administration page. See invites.py
+class inviteemail(Base):
+    __tablename__ = 'inviteemails'
+
+    inviteid = Column(Integer, primary_key=True, unique=True)
+    batchid = Column(UUID, index=True)
+    userid = Column(UUID)
+    status = Column(String) #Waiting, Sent or Failed
+    problem = Column(Text)
+    updatetime = Column(DateTime)
+
 #add the columns for each instrument in the application configuration to the group, grouptemplate, music and location tables
 instrumentlist = getconfig('Instruments').split(",")
 if any(isreservedinstrument(i) for i in instrumentlist):

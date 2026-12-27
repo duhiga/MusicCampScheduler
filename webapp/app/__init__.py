@@ -19,6 +19,7 @@ from sqlalchemy import *
 from sqlalchemy.orm import aliased, sessionmaker, scoped_session
 from .config import *
 from .SMTPemail import *
+from .invites import *
 from .tablefunctions import *
 from .syncLibrary import *
 from io import StringIO
@@ -1759,41 +1760,19 @@ def sendlinkemail(logonid):
             return errorpage(thisuser,'You do not have permission to view this page')
         content = request.json
         log('SENDLINKEMAIL: Content received: %s' % content)
-        errors = ''
-        success = 'true'
-        for u in content['objects']:
-            targetuser = session.query(user).filter(user.userid == u['userid']).first()
-            if targetuser is None:
-                errors = errors + ('Could not find user with id %s in database\n' % u['userid'])
-            elif targetuser.email is None or targetuser.email == '':
-                errors = errors + ('Could not find email for user %s %s\n' % (targetuser.firstname, targetuser.lastname))
-            else:
-                subject = ('Your %s Daily Schedule' % getconfig('Name'))
-                body = """Hi %s, welcome to %s!\n
-Your homepage, containing your daily schedule, is here:\n
-%s/user/%s/ \n
-WARNING: DO NOT GIVE THIS LINK, OR ANY LINK ON THIS WEBSITE TO ANYONE ELSE. It is yours, and yours alone and contains your connection credentials.\n
-If you're new to camp please stay after the first dinner and we'll walk you through how to use this website, including how to make your first group request.\n
-If you made a chamber music request in your camp applicaiton form, it has already been added to the website. Please check your group history page to double-check before making any new requests.\n
-If you have any questions, please reply to this email or contact us on %s.\n
-Thanks!\n
-%s
-%s""" % (targetuser.firstname, \
-                getconfig('Name'), \
-                getconfig('Website_URL'), \
-                targetuser.logonid, \
-                getconfig('SupportEmailAddress'), \
-                thisuser.firstname, \
-                getconfig('Name')\
-                )
-                message = send_email(targetuser.email, subject, body)
-                if message == 'Failed to Send Email':
-                    errors = errors + ('Failed to send email to %s %s\n' % (targetuser.firstname, targetuser.lastname))
-        
-        if errors != '':
-            message = 'Completed with errors:\n' + errors
-            success = 'false'
-        return jsonify(message = message, url = 'none', success = success)
+        #dict.fromkeys removes duplicates and keeps the order
+        userids = list(dict.fromkeys(u['userid'] for u in content['objects']))
+        if len(userids) == 0:
+            raise Exception('No users were selected')
+        #sending takes a few seconds per email, so more than one has to be done in the background or the request times out
+        if len(userids) > 1:
+            startinvites(session, userids, thisuser.firstname)
+            return jsonify(message = 'Sending %s emails in the background. You can follow the progress on the user administration page.' % len(userids), url = 'refresh', success = 'true')
+
+        problem = sendinvite(session, userids[0], thisuser.firstname)
+        if problem is not None:
+            return jsonify(message = 'Completed with errors:\n' + problem, url = 'none', success = 'false')
+        return jsonify(message = 'Successfully Sent Email', url = 'none', success = 'true')
 
     except Exception as ex:
         log('Failed to execute %s for user %s %s with exception: %s.' % (request.method, thisuser.firstname, thisuser.lastname, ex))
@@ -1804,6 +1783,20 @@ Thanks!\n
             return errorpage(thisuser,'Failed to display page. %s' % ex)
         else:
             return jsonify(message = message, url = 'none')
+
+#tells the user administration page how the latest batch of emails is going
+@app.route('/user/<logonid>/email/status/')
+def emailstatus(logonid):
+    session = Session()
+    try:
+        thisuser = getuser(session,logonid,True)
+        if thisuser.isadmin != 1 and thisuser.logonid != getconfig('AdminUUID'):
+            return jsonify(message = 'You do not have permission to view this page'), 403
+        return jsonify(getinvitestatus(session))
+    except Exception as ex:
+        log('EMAILSTATUS: Failed with exception: %s' % ex)
+        session.rollback()
+        return jsonify(message = 'Failed to get the email status'), 500
 
 #Handles the conductor instrumentation page.
 @app.route('/user/<logonid>/instrumentation/<periodid>/', methods=['GET', 'POST'])

@@ -12,7 +12,7 @@ def send_email(recipient, subject, body):
     message = "From: %s\nTo: %s\nSubject: %s\n\n%s" % (FROM, ", ".join(TO), SUBJECT, TEXT)
     try:
         # SMTP_SSL code:
-        server_ssl = smtplib.SMTP_SSL(getconfig('SMTP_Server'), 465)
+        server_ssl = smtplib.SMTP_SSL(getconfig('SMTP_Server'), 465, timeout=20)
         server_ssl.ehlo() # optional, called by login()
         server_ssl.login(getconfig('SMTP_User'), getconfig('SMTP_Password'))  
         # ssl server doesn't support or need tls, so don't call server_ssl.starttls() 

@@ -20,6 +20,7 @@
     var baseline = '';          //the last saved version of the state
     var active = null;          //the chair being filled: {instrument, index}
     var busy = false;
+    var suggested = EDITOR.suggestedperiodid === null ? '' : String(EDITOR.suggestedperiodid);   //a period that was picked for the group but isn't saved
     var leaving = false;
     var optionsrequest = 0;
     var optionskey = '';        //the period and music that the current options are for
@@ -276,6 +277,26 @@
         }
     }
 
+    //who changed what and when, newest first. Entries from before the players were recorded don't have a player list
+    function renderhistory(history) {
+        var list = $id('history');
+        list.textContent = '';
+        history.forEach(function (entry) {
+            var count = 0, players = el('dl');
+            (entry.players || []).forEach(function (row) {
+                count += row[1].length;
+                players.appendChild(el('dt', {text: row[0]}));
+                players.appendChild(el('dd', {text: row[1].join(', ')}));
+            });
+            list.appendChild(el('li', {}, [
+                el('div', {'class': 'ge-log-meta', text: [entry.time, entry.user].filter(Boolean).join(' \u00b7 ')})
+            ].concat(entry.changes.map(function (line) { return el('div', {text: line}); }), [
+                count ? el('details', {}, [el('summary', {text: plural(count, 'player') + ' after this change'}), players]) : null
+            ])));
+        });
+        $id('history_summary').textContent = history.length ? 'Last changed ' + history[0].time + (history[0].user ? ' \u00b7 ' + history[0].user : '') : 'Nothing recorded yet';
+    }
+
     function renderboard() {
         var board = $id('board');
         board.textContent = '';
@@ -393,7 +414,8 @@
         $id('progress_bar').style.width = (t.chairs ? 100 * t.filled / t.chairs : 0) + '%';
         $id('undo').disabled = busy || !undostack.length;
         $id('autofill').disabled = busy || !empty;
-        $id('save').disabled = busy || !dirty;
+        var suggesting = suggested !== '' && state.fields.periodid === suggested;
+        $id('save').disabled = busy || !(dirty || suggesting);
         $id('submit').disabled = busy;
 
         $id('details_summary').textContent = [selectedtext('periodid') || 'No period', selectedtext('locationid').replace(/ \(holds.*/, '') || 'No location',
@@ -404,7 +426,10 @@
         var location = EDITOR.options.locations.filter(function (l) { return String(l.locationid) === state.fields.locationid; })[0];
         $id('location_hint').textContent = location && location.capacity && t.chairs > location.capacity ?
             'Holds ' + location.capacity + ', but this group has ' + plural(t.chairs, 'chair') + '.' : '';
+        $id('period_hint').textContent = suggesting ? 'Suggested. Save to schedule the group here.' : '';
+        $id('unschedule_row').hidden = EDITOR.started || !(state.fields.periodid || state.fields.locationid);
         var missing = [];
+        if (!state.fields.periodid) { missing.push('a period'); }
         if (!state.fields.locationid) { missing.push('a location'); }
         if (empty) { missing.push(plural(empty, 'more player')); }
         $id('status_hint').textContent = state.fields.status === 'Confirmed' && missing.length ? 'Needs ' + missing.join(' and ') + ' to be confirmed.' : '';
@@ -479,7 +504,7 @@
             render();
             var clashes = 0;
             eachseat(function (i, index, u) { if (u && !isfree(u)) { clashes++; } });
-            if (clashes) { notify(plural(clashes, 'player') + (clashes === 1 ? ' is' : ' are') + ' not available in this period. Replace or remove them before saving.', 'error'); }
+            if (clashes && state.fields.periodid) { notify(plural(clashes, 'player') + (clashes === 1 ? ' is' : ' are') + ' not available in this period. Replace or remove them before saving.', 'error'); }
         }).catch(function (error) {
             if (number === optionsrequest) { notify('Could not check who is available in this period. ' + error.message, 'error'); }
         });
@@ -553,7 +578,8 @@
     }
 
     function save(submittype) {
-        if (busy || !checkfield('groupname', 'Give the group a name before saving.') || !checkfield('periodid', 'Choose a period before saving.')) { return; }
+        if (busy || !checkfield('groupname', 'Give the group a name before saving.')) { return; }
+        if (state.fields.status === 'Confirmed' && !checkfield('periodid', 'A confirmed group needs a period.')) { return; }
         if (state.fields.status === 'Confirmed' && !checkfield('locationid', 'A confirmed group needs a location.')) { return; }
         var body = buildrequest(), others = changedgroups();
         body.submittype = submittype;
@@ -570,6 +596,7 @@
                 undostack = [];
             }
             baseline = serialise();
+            suggested = '';
             if (data.message !== 'none') {
                 //saved, but the server had to change something
                 if (EDITOR.isnew) { alert(data.message); go(data.url); return; }
@@ -580,8 +607,9 @@
                 notify(data.message, 'error');
             }
             else if (data.url !== 'none') { go(data.url); return; }
-            else { notify('Changes saved' + (others.length ? ', including ' + others.join(' and ') : '') + '.', 'success'); }
+            else { notify('Changes saved' + (others.length ? ', including ' + others.join(' and ') : '') + '.' + (state.fields.periodid ? '' : ' This group isn\'t scheduled in a period.'), 'success'); }
             added = {};
+            renderhistory(data.history);
             if ($id('version')) { $id('version').textContent = data.version; }
             busy = false;
             render();
@@ -734,6 +762,17 @@
                 added = {};
                 instruments.forEach(function (i) { state.seats[i] = state.seats[i].map(function () { return null; }); });
             });
+        },
+        //take the group out of its period so that it can be scheduled again later
+        unschedule: function () {
+            change(function () {
+                setfield('periodid', '');
+                setfield('locationid', '');
+                setfield('status', 'Queued');
+                state.moves = {};
+            });
+            refreshoptions();
+            notify('Period and location cleared. Save to unschedule the group.');
         },
         'apply-music': function () {
             change(function () { applyinstrumentation(currentmusic().instruments); });
@@ -983,6 +1022,7 @@
     EDITOR.groupplayers.forEach(function (p) { if (instruments.indexOf(p.instrumentname) !== -1) { seat(p.userid, p.instrumentname); } });
     optionskey = currentkey();
     baseline = serialise();
+    renderhistory(EDITOR.history);
     $id('details').open = EDITOR.isnew || !smallscreen.matches;
     render();
 })();

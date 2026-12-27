@@ -29,14 +29,16 @@
 .ge-title input:not([type=checkbox]):hover {border-color: #bbb;}
 .ge-title input.ge-invalid:not([type=checkbox]) {border-color: #c00;}
 .ge-card {border: 1px solid #ddd; border-radius: 8px; padding: 10px 14px; margin-top: 12px;}
-.ge-card summary {cursor: pointer; min-height: 28px; line-height: 28px;}
-#details_summary {color: #555; margin-left: 6px;}
+.ge-card summary {display: list-item; cursor: pointer; min-height: 28px; line-height: 28px;}
+#details_summary, #history_summary {color: #555; margin-left: 6px;}
 .ge-fields {display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 10px 0 6px;}
 .ge-fields label {color: #555; font-size: 14px;}
 .ge-fields input, .ge-fields select {font-size: 16px !important; margin-top: 3px;}
 .ge-wide {grid-column: span 2;}
 .ge-full {grid-column: 1 / -1;}
 #music_apply_row {align-self: end;}
+.ge-unschedule {display: flex; align-items: center; gap: 8px 12px; color: #555; font-size: 14px;}
+.ge-unschedule[hidden] {display: none;}
 .ge-hint {color: #8a4b00; font-size: 14px;}
 .ge-toolbar {display: flex; gap: 10px; margin: 16px 0 10px;}
 .ge-toolbar select {flex: 1 1 0; min-width: 0; max-width: 260px;}
@@ -128,7 +130,11 @@
 .ge-autofill select {width: auto !important;}
 .ge-check {display: flex; align-items: center; gap: 6px; min-height: 40px;}
 .ge-check input {width: 18px; height: 18px;}
-.ge-log ul {padding-left: 20px;}
+.ge-log ol {list-style: none; margin: 0; padding: 0;}
+.ge-log li {padding: 10px 0; border-top: 1px solid #ddd; overflow-wrap: anywhere;}
+.ge-log-meta {color: #555; font-size: 14px;}
+.ge-log details {margin-top: 2px; font-size: 14px;}
+.ge-log details summary {color: #555;}
 
 /* the player list: beside the board on wide screens, a bottom sheet on small ones */
 .ge-pool {
@@ -193,9 +199,9 @@ button.ge-tag:hover {border-color: #555; color: #000;}
 .ge-swapped {color: #1a5fb4; flex: none; font-size: 13px;}
 .ge-info-title {display: block; font-size: 17px; overflow-wrap: anywhere;}
 .ge-info-meta {color: #555;}
-.ge-hint-box dl, .ge-dialog dl {display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 10px 0 0;}
-.ge-hint-box dt, .ge-dialog dt {color: #555;}
-.ge-hint-box dd, .ge-dialog dd {margin: 0;}
+.ge-hint-box dl, .ge-dialog dl, .ge-log dl {display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 10px 0 0;}
+.ge-hint-box dt, .ge-dialog dt, .ge-log dt {color: #555;}
+.ge-hint-box dd, .ge-dialog dd, .ge-log dd {margin: 0;}
 .ge-hint-box {
     position: fixed;
     z-index: 70;

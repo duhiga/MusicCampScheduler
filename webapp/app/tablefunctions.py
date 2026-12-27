@@ -108,15 +108,12 @@ def getgroupname(session, thisgroup):
     return name
 
 # iterates through the empty slots in a group and finds players to potentially fill them. returns a list of players.
-# assignments is an optional list of objects with a userid and instrumentname: the players in an unsaved draft of the group.
-# If it isn't given, the players saved in the database are used. This function never writes to the database.
+# assignments is a list of objects with a userid and instrumentname: the players in the group as it appears in the editor.
+# This function never writes to the database.
 # excludeduserids is an optional list of people who must not be picked, on top of those who are already playing.
 
 
-def autofill(session, thisgroup, thisperiod, primary_only=0, assignments=None, excludeduserids=()):
-    if assignments is None:
-        assignments = session.query(groupassignment.userid, groupassignment.instrumentname).filter(
-            groupassignment.groupid == thisgroup.groupid).all()
+def autofill(session, thisgroup, thisperiod, primary_only, assignments, excludeduserids=()):
     # nobody can be picked twice, whether they're already in the group or get picked for an earlier instrument
     takenuserids = [a.userid for a in assignments] + list(excludeduserids)
     # get the minimum level of this group
@@ -375,7 +372,7 @@ def geteditoroptions(session, thisgroup, selectedperiod, musicid=None):
 
 # Saves the changes that the group editor's swaps make to other groups in the same period. Doesn't commit.
 # Each move is one person: 'from' and 'to' are the place they leave and take in another group, or None if they're not in another group.
-# Returns the groups that were changed.
+# Each of those groups gets an entry in its history, and they are returned.
 
 
 def applymoves(session, thisgroup, thisperiod, thisuser, moves):
@@ -392,6 +389,7 @@ def applymoves(session, thisgroup, thisperiod, thisuser, moves):
         raise ValidationError('A swap would leave an empty chair in another group.')
 
     changed = {}
+    before = {}
     for m in moves:
         if m['from']:
             g = getothergroup(m['from']['groupid'])
@@ -402,8 +400,10 @@ def applymoves(session, thisgroup, thisperiod, thisuser, moves):
             ).first()
             if old is None:
                 raise ValidationError('%s has changed since you opened this page, so the swap is out of date. Refresh the page and try again.' % g.groupname)
+            if g.groupid not in changed:
+                changed[g.groupid] = g
+                before[g.groupid] = g.snapshot(session)
             session.delete(old)
-            changed[g.groupid] = g
     session.flush()
     for m in moves:
         if m['to']:
@@ -417,9 +417,7 @@ def applymoves(session, thisgroup, thisperiod, thisuser, moves):
                 raise ValidationError('%s %s is not at camp in this period.' % (player.firstname, player.lastname))
             g.addplayer(session, player, m['to']['instrumentname'])
             session.flush()
-            g.addtolog('Swapped in %s %s on %s from group %s (by %s %s)' % (
-                player.firstname, player.lastname, m['to']['instrumentname'],
-                (thisgroup.groupname or '').replace(',', ' ').replace(';', ' '), thisuser.firstname, thisuser.lastname))
     for g in changed.values():
         g.version = (g.version or 0) + 1
+        g.addhistory(session, thisuser, before[g.groupid], ['Swapped players with %s' % thisgroup.groupname])
     return list(changed.values())

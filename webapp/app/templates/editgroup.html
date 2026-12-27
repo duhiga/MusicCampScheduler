@@ -45,6 +45,7 @@
                         <option value="{{ p.periodid }}" {% if selectedperiod and p.periodid == selectedperiod.periodid %}selected{% endif %}>{{ p.starttime.strftime('%a %d %b') }}: {{ p.periodname }}</option>
                         {% endfor %}
                     </select>
+                    <span class="ge-hint" id="period_hint"></span>
                 </label>
                 <label>Location
                     <select id="locationid" data-field></select>
@@ -70,6 +71,10 @@
                 <label class="ge-wide" id="writein_row">Music (write your own)
                     <input type="text" id="musicwritein" data-field value="{{ thisgroup.musicwritein or '' }}">
                 </label>
+                <div class="ge-full ge-unschedule" id="unschedule_row">
+                    <button type="button" class="ge-btn" data-action="unschedule"><i class="fa fa-calendar-times"></i> Unschedule</button>
+                    <span>Clears the period and location. The players and music stay.</span>
+                </div>
                 <label class="ge-full">Description
                     <input type="text" id="groupdescription" data-field value="{{ thisgroup.groupdescription or '' }}">
                 </label>
@@ -92,19 +97,13 @@
         </div>
 
         <details class="ge-card ge-log">
-            <summary><b>History</b></summary>
+            <summary><b>History</b> <span id="history_summary"></span></summary>
             <p>
                 {% if requestor %}Requested by {{ requestor.firstname }} {{ requestor.lastname }}{% endif %}
                 {% if thisgroup.requesttime %}on {{ thisgroup.requesttime.strftime('%A %d %b, %H:%M') }}{% endif %}
                 {% if thisgroup.groupid %}&middot; version <span id="version">{{ thisgroup.version or 0 }}</span>{% endif %}
             </p>
-            {% if thisgroup.log %}
-            <ul>
-                {% for row in thisgroup.log.split(',') %}
-                <li>{{ row.split(';')|join(' - ') }}</li>
-                {% endfor %}
-            </ul>
-            {% endif %}
+            <ol id="history"></ol>
         </details>
     </div>
 

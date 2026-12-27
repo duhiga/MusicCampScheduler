@@ -71,7 +71,7 @@ def home(logonid,inputdate='n'):
         #get the current announcement
         currentannouncement = session.query(announcement).order_by(desc(announcement.creationtime)).first()
         if currentannouncement is not None:
-            announcementcontent = currentannouncement.content.replace("\n","<br />")
+            announcementcontent = currentannouncement.content
         else:
             announcementcontent = ''
         #get impontant datetimes

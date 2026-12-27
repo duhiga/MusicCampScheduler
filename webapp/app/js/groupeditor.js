@@ -3,7 +3,9 @@
 (function () {
     'use strict';
 
-    var instruments = EDITOR.instruments;
+    //places with no instrument work like one more instrument that everyone plays
+    var NONE = EDITOR.noinstrument;
+    var instruments = EDITOR.instruments.concat(NONE);
     var root = document.getElementById('group-editor');
     var $id = function (id) { return document.getElementById(id); };
     var fields = Array.prototype.slice.call(document.querySelectorAll('[data-field]'));
@@ -19,6 +21,10 @@
     var undostack = [];
     var baseline = '';          //the last saved version of the state
     var active = null;          //the chair being filled: {instrument, index}
+    var counting = null;        //the number of chairs being typed in: {instrument, text}
+    var maximumchairs = 200;    //stops a slip of the finger from filling the page with chairs
+    var drawing = false;
+    var redraw = false;         //the board is out of date and is about to be drawn again
     var busy = false;
     var suggested = EDITOR.suggestedperiodid === null ? '' : String(EDITOR.suggestedperiodid);   //a period that was picked for the group but isn't saved
     var leaving = false;
@@ -128,7 +134,18 @@
         return !!(place && g && !g.absent && seat && !findseat(outsider) && isfree(insider) && plays(outsider, seat.instrument) && plays(insider, place.instrumentname));
     }
 
-    function plays(userid, instrument) { return !!(people[userid] && people[userid].plays[instrument]); }
+    function plays(userid, instrument) { return !!(people[userid] && (instrument === NONE || people[userid].plays[instrument])); }
+
+    //for the ends of sentences
+    function on(instrument) { return instrument === NONE ? '' : ' on ' + instrument; }
+
+    //where someone goes if no instrument has been chosen for them
+    function defaultinstrument(userid) {
+        var social = state.seats[NONE].length && instruments.every(function (i) { return i === NONE || !state.seats[i].length; });
+        return social ? NONE : people[userid].main || NONE;
+    }
+
+    function emptychairs(instrument) { return state.seats[instrument].filter(function (u) { return !u; }).length; }
 
     //someone already sitting in a chair can always stay on that instrument, even if it's since been switched off for them
     function canplay(userid, instrument) {
@@ -138,6 +155,7 @@
 
     function badge(userid, instrument) {
         var p = people[userid], play = p.plays[instrument];
+        if (!instrument || instrument === NONE) { return el('span', {'class': 'ge-badge', title: p.agecategory || 'Player', text: p.agecategory.substring(0, 1) || '?'}); }
         return el('span', {'class': 'ge-badge', title: (p.agecategory || 'Player') + ', level ' + (play ? play.level : 'unknown'),
             text: p.agecategory.substring(0, 1) + (play && play.level !== null ? play.level : '?')});
     }
@@ -188,6 +206,7 @@
         $id('toast').className = '';
         added = {};
         active = null;
+        counting = null;
         fields.forEach(function (f) { setselect(f, state.fields[f.id]); });
         render();
         refreshoptions();
@@ -255,7 +274,7 @@
             state.seats[chair.instrument][chair.index] = outsider;
             delete added[insider];
         });
-        notify(people[outsider].name + ' joins this group. ' + people[insider].name + ' takes their place in ' + groupname(g) + ' on ' + place.instrumentname + '. Not saved yet.', 'success');
+        notify(people[outsider].name + ' joins this group. ' + people[insider].name + ' takes their place in ' + groupname(g) + on(place.instrumentname) + '. Not saved yet.', 'success');
         return true;
     }
 
@@ -268,7 +287,11 @@
     function render() {
         var focused = document.activeElement && document.activeElement.getAttribute('data-key');
         if (active && active.index >= state.seats[active.instrument].length) { active = null; }
+        //taking away a text box that's being typed in counts as leaving it, which shouldn't do anything here
+        redraw = false;
+        drawing = true;
         renderboard();
+        drawing = false;
         renderpool();
         renderinfo();
         if (focused) {
@@ -309,7 +332,7 @@
                 if (!userid) {
                     return el('div', {'class': 'ge-chair ge-empty' + (isactive ? ' ge-active' : ''), 'data-chair': index}, [
                         el('button', {type: 'button', 'class': 'ge-chair-main', 'data-action': 'pick', 'data-key': i + index,
-                            'aria-label': 'Choose a player for ' + i}, [icon('plus'), el('span', {'class': 'ge-name', text: 'Choose player'})])
+                            'aria-label': i === NONE ? 'Choose a player' : 'Choose a player for ' + i}, [icon('plus'), el('span', {'class': 'ge-name', text: 'Choose player'})])
                     ]);
                 }
                 var p = people[userid], away = !isfree(userid), other = groupof(userid);
@@ -318,7 +341,7 @@
                     'data-chair': index, 'data-drag': userid, 'data-seated': userid,
                     title: p.name + (away ? ' is not available in this period' : swapped ? ', swapped from ' + groupname(swapped) : '')}, [
                     el('button', {type: 'button', 'class': 'ge-chair-main', 'data-action': 'pick', 'data-key': i + index,
-                        'aria-label': p.name + ', ' + i + (away ? ', not available in this period' : '') + '. Change player'}, [
+                        'aria-label': p.name + (i === NONE ? '' : ', ' + i) + (away ? ', not available in this period' : '') + '. Change player'}, [
                         badge(userid, i), el('span', {'class': 'ge-name', text: p.name}), 
                         away ? el('span', {'class': 'ge-warn', 'data-group': other ? other.groupid : null, text: 'Busy'}) : null,
                         swapped ? el('span', {'class': 'ge-swapped'}, [icon('exchange-alt')]) : null]),
@@ -329,7 +352,10 @@
                 el('div', {'class': 'ge-section-head'}, [
                     el('span', {'class': 'ge-section-name', text: i}),
                     el('button', {type: 'button', 'class': 'ge-icon', 'data-action': 'fewer', 'data-key': i + '-', 'aria-label': 'One fewer ' + i}, [icon('minus')]),
-                    el('span', {'class': 'ge-count', text: filled + '/' + seats.length}),
+                    counting && counting.instrument === i ?
+                        el('input', {type: 'text', inputmode: 'numeric', maxlength: 3, autocomplete: 'off', 'class': 'ge-count-input', value: counting.text, 'data-key': i + '#', 'aria-label': 'Number of places for ' + i}) :
+                        el('button', {type: 'button', 'class': 'ge-count', 'data-action': 'count', 'data-key': i + '#', title: 'Type a number',
+                            'aria-label': i + ', ' + filled + ' of ' + seats.length + ' filled. Change the number of places', text: filled + '/' + seats.length}),
                     el('button', {type: 'button', 'class': 'ge-icon', 'data-action': 'more', 'data-key': i + '+', 'aria-label': 'One more ' + i}, [icon('plus')])
                 ]),
                 el('div', {'class': 'ge-chairs'}, chairs)
@@ -342,16 +368,16 @@
         add.textContent = '';
         add.appendChild(el('option', {value: '', text: 'Add an instrument'}));
         instruments.forEach(function (i) {
-            if (!state.seats[i].length) { add.appendChild(el('option', {value: i, text: i})); }
+            if (!state.seats[i].length) { add.appendChild(el('option', {value: i, text: i === NONE ? NONE + ' (anyone can join)' : i})); }
         });
     }
 
     function renderpool() {
-        var list = $id('pool_list'), instrument = $id('pool_instrument').value;
+        var list = $id('pool_list'), instrument = $id('pool_instrument').value, musical = instrument && instrument !== NONE;
         var search = $id('pool_search').value.trim().toLowerCase();
         var current = active ? state.seats[active.instrument][active.index] : null;
         list.textContent = '';
-        $id('pool_title').textContent = active ? (current ? 'Replace ' + people[current].name : 'Choose ' + active.instrument) : 'Players';
+        $id('pool_title').textContent = active ? (current ? 'Replace ' + people[current].name : 'Choose ' + (active.instrument === NONE ? 'a player' : active.instrument)) : 'Players';
 
         if (current) {
             list.appendChild(el('button', {type: 'button', 'class': 'ge-player ge-remove', 'data-action': 'remove', 'data-user': current}, [
@@ -368,15 +394,15 @@
         //people who are free come first, then this group, then other groups. Within those, people who have played this music least, then main instruments, then by level
         rows.sort(function (a, b) {
             return a.order - b.order ||
-                (instrument ? a.person.musiccount - b.person.musiccount || b.play.isprimary - a.play.isprimary || b.play.level - a.play.level : 0) ||
+                (musical ? a.person.musiccount - b.person.musiccount || b.play.isprimary - a.play.isprimary || b.play.level - a.play.level : 0) ||
                 a.person.name.localeCompare(b.person.name);
         });
         rows.forEach(function (row) {
             var p = row.person, note = [], other = row.place ? groupof(row.userid) : null;
-            if (row.place && !row.seat) { note.push(other && other.absent ? 'Away this period' : 'Playing ' + row.place.instrumentname + ' there'); }
-            else if (row.seat) { note.push('In this group on ' + row.seat.instrument); }
-            else if (instrument) { note.push(row.play.isprimary ? 'Main instrument' : 'Mainly ' + p.main); }
-            else { note.push(Object.keys(p.plays).join(', ')); }
+            if (row.place && !row.seat) { note.push(other && other.absent ? 'Away this period' : row.place.instrumentname === NONE ? 'In that group' : 'Playing ' + row.place.instrumentname + ' there'); }
+            else if (row.seat) { note.push('In this group' + on(row.seat.instrument)); }
+            else if (musical) { note.push(row.play.isprimary ? 'Main instrument' : 'Mainly ' + p.main); }
+            else { note.push(Object.keys(p.plays).join(', ') || 'No instruments'); }
             if (p.musiccount) { note.push('played this music ' + plural(p.musiccount, 'time')); }
             if (row.place && !row.seat) {
                 list.appendChild(el('div', {'class': 'ge-player ge-elsewhere', 'data-user': row.userid, 'data-action': other && !other.absent ? 'swap' : null,
@@ -398,7 +424,7 @@
             ]));
         });
         if (!rows.length) {
-            list.appendChild(el('div', {'class': 'ge-pool-none', text: search ? 'No matching players.' : 'Nobody at camp' + (instrument ? ' plays ' + instrument : '') + ' in this period.'}));
+            list.appendChild(el('div', {'class': 'ge-pool-none', text: search ? 'No matching players.' : 'Nobody at camp' + (musical ? ' plays ' + instrument : '') + ' in this period.'}));
         }
     }
 
@@ -413,7 +439,8 @@
             (others.length ? ' \u00b7 saving also changes ' + others.join(', ') : '');
         $id('progress_bar').style.width = (t.chairs ? 100 * t.filled / t.chairs : 0) + '%';
         $id('undo').disabled = busy || !undostack.length;
-        $id('autofill').disabled = busy || !empty;
+        //there are no levels or play totals to pick people by when there's no instrument
+        $id('autofill').disabled = busy || empty === emptychairs(NONE);
         var suggesting = suggested !== '' && state.fields.periodid === suggested;
         $id('save').disabled = busy || !(dirty || suggesting);
         $id('submit').disabled = busy;
@@ -437,7 +464,8 @@
         var auto = autolevels();
         $id('minimumlevel').options[0].text = 'Auto' + (auto ? ' (' + auto.min + ')' : '');
         $id('maximumlevel').options[0].text = 'Auto' + (auto ? ' (' + auto.max + ')' : '');
-        $id('level_hint').textContent = needslevels() ? 'Set both levels, or seat one player so they can be worked out.' : '';
+        var social = state.seats[NONE].length;
+        $id('level_hint').textContent = social && social === t.chairs ? 'Places without an instrument are filled by hand.' : needslevels() ? 'Set both levels, or seat one player so they can be worked out.' : social ? 'Places without an instrument are filled by hand.' : '';
     }
 
     function needslevels() {
@@ -454,6 +482,7 @@
         var known = people[p.userid] || (people[p.userid] = {plays: {}, main: null, musiccount: 0});
         known.name = p.name;
         known.agecategory = p.agecategory;
+        if (p.instrumentname === NONE) { return known; }
         if (p.level !== null || !known.plays[p.instrumentname]) {
             known.plays[p.instrumentname] = {level: p.level, isprimary: p.isprimary ? 1 : 0};
         }
@@ -515,7 +544,7 @@
     function buildrequest() {
         var body = {objects: []};
         Object.keys(state.fields).forEach(function (key) { body[key] = state.fields[key]; });
-        instruments.forEach(function (i) { body[i] = state.seats[i].length; });
+        instruments.forEach(function (i) { body[i === NONE ? 'noinstrument' : i] = state.seats[i].length; });
         eachseat(function (i, index, u) { if (u) { body.objects.push({userid: u, instrumentname: i}); } });
         body.moves = Object.keys(state.moves).map(function (u) { return {userid: u, from: elsewhere[u] || null, to: state.moves[u]}; });
         return body;
@@ -563,9 +592,9 @@
                     count++;
                 });
             });
-            var short = instruments.filter(function (i) { return state.seats[i].indexOf(null) !== -1; });
+            var short = instruments.filter(function (i) { return i !== NONE && emptychairs(i); });
             notify((count ? 'Added ' + plural(count, 'player') + '. ' : '') +
-                (short.length ? 'Nobody else free for ' + short.join(', ') + ' at levels ' + data.minlevel + ' to ' + data.maxlevel + '.' : 'Every chair is filled.') +
+                (short.length ? 'Nobody else free for ' + short.join(', ') + ' at levels ' + data.minlevel + ' to ' + data.maxlevel + '.' : emptychairs(NONE) ? 'Fill the places without an instrument by hand.' : 'Every chair is filled.') +
                 (count ? ' Not saved yet.' : ''), count ? 'success' : '');
         }).catch(function (error) {
             notify('Autofill didn\'t run. ' + error.message, 'error');
@@ -655,11 +684,11 @@
     }
 
     function choose(userid) {
-        var target = active, instrument = target ? target.instrument : $id('pool_instrument').value || people[userid].main;
-        if (!canplay(userid, instrument)) { instrument = people[userid].main; target = null; }
+        var target = active, instrument = target ? target.instrument : $id('pool_instrument').value || defaultinstrument(userid);
+        if (!canplay(userid, instrument)) { instrument = defaultinstrument(userid); target = null; }
         var from = findseat(userid);
         if (from && from.instrument === instrument) {
-            notify(people[userid].name + ' is already in this group on ' + instrument + '.');
+            notify(people[userid].name + ' is already in this group' + on(instrument) + '.');
             return;
         }
         change(function () { seat(userid, instrument, target ? target.index : null); });
@@ -722,7 +751,7 @@
         eachseat(function (i, index, u) { if (u && canswap(outsider, u)) { choices.push({userid: u, instrument: i}); } });
         opendialog([
             el('b', {'class': 'ge-info-title', text: 'Swap ' + people[outsider].name + ' with'}),
-            el('p', {text: choices.length ? 'They will take ' + people[outsider].name + '\'s place in ' + groupname(groupof(outsider)) + ' on ' + place.instrumentname + '.'
+            el('p', {text: choices.length ? 'They will take ' + people[outsider].name + '\'s place in ' + groupname(groupof(outsider)) + on(place.instrumentname) + '.'
                 : whynoswap(outsider)}),
             el('div', {'class': 'ge-dialog-list'}, choices.map(function (c) {
                 return el('button', {type: 'button', 'class': 'ge-player', 'data-action': 'swap-with', 'data-user': outsider, 'data-with': c.userid}, [
@@ -732,7 +761,7 @@
     }
 
     function whynoswap(outsider) {
-        return 'Nobody in this group can trade places with ' + people[outsider].name + '. It has to be someone who plays ' + placeof(outsider).instrumentname +
+        return 'Nobody in this group can trade places with ' + people[outsider].name + '. It has to be someone who is free' + (placeof(outsider).instrumentname === NONE ? '' : ' and plays ' + placeof(outsider).instrumentname) +
             ', and whose instrument here ' + people[outsider].name + ' can play.';
     }
 
@@ -787,6 +816,14 @@
             change(function () { unseat(button.getAttribute('data-user')); });
             if (smallscreen.matches) { closepool(); }
         },
+        count: function (button) {
+            var instrument = button.closest('[data-section]').getAttribute('data-section');
+            counting = {instrument: instrument, text: String(state.seats[instrument].length)};
+            render();
+            var input = document.querySelector('.ge-count-input');
+            input.focus();
+            input.select();
+        },
         more: function (button) { resize(button, 1); },
         fewer: function (button) { resize(button, -1); }
     };
@@ -795,6 +832,50 @@
         var instrument = button.closest('[data-section]').getAttribute('data-section');
         change(function () { setchairs(instrument, state.seats[instrument].length + by); });
     }
+
+    //finish typing the number of chairs. draw is the same as for change
+    function endcount(keep, draw) {
+        var instrument = counting.instrument, text = counting.text.trim(), before = totals().filled;
+        counting = null;
+        if (!keep || !/^\d+$/.test(text)) { (draw || render)(); return; }
+        var count = Math.min(Number(text), maximumchairs);
+        change(function () { setchairs(instrument, count); }, draw);
+        var lost = before - totals().filled;
+        if (lost) { notify(plural(lost, 'player') + ' removed from the group to make it fit. Use Undo to bring them back.'); }
+        else if (count < Number(text)) { notify('The most places you can have is ' + maximumchairs + '.', 'error'); }
+    }
+
+    $id('board').addEventListener('input', function (e) {
+        if (!counting || !e.target.matches('.ge-count-input')) { return; }
+        counting.text = e.target.value;
+        //let the user go straight from typing to pressing save
+        $id('save').disabled = busy;
+    });
+    $id('board').addEventListener('keydown', function (e) {
+        if (!counting || !e.target.matches('.ge-count-input')) { return; }
+        if (e.key === 'Enter' || e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            endcount(e.key === 'Enter');
+        }
+    });
+    //the number is kept straight away, but the board is only redrawn once any press that caused this has finished.
+    //Otherwise the button being pressed would be replaced and the click lost
+    var pressing = false;
+    function redrawsoon() { setTimeout(function () { if (redraw) { render(); } }, 0); }
+    document.addEventListener('pointerdown', function () { pressing = true; }, true);
+    ['pointerup', 'pointercancel'].forEach(function (type) {
+        document.addEventListener(type, function () {
+            pressing = false;
+            redrawsoon();
+        }, true);
+    });
+    $id('board').addEventListener('focusout', function (e) {
+        if (drawing || !counting || !e.target.matches('.ge-count-input')) { return; }
+        redraw = true;
+        endcount(true, renderinfo);
+        if (!pressing) { redrawsoon(); }
+    });
 
     //---------- dragging ----------
     //Uses pointer events so that one implementation covers mouse, pen and touch. A mouse drag starts as soon as it moves.
@@ -1008,7 +1089,7 @@
     EDITOR.templates.forEach(function (t, index) { $id('template').appendChild(el('option', {value: index, text: t.name})); });
     $id('pool_instrument').appendChild(el('option', {value: '', text: 'All instruments'}));
     instruments.forEach(function (i) {
-        $id('pool_instrument').appendChild(el('option', {value: i, text: i}));
+        $id('pool_instrument').appendChild(el('option', {value: i, text: i === NONE ? NONE + ' (anyone)' : i}));
         state.seats[i] = [];
         setchairs(i, EDITOR.counts[i]);
     });

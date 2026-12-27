@@ -26,6 +26,20 @@ engine = create_engine(getconfig('DATABASE_URL'))
 Session = scoped_session(sessionmaker(bind=engine))
 Base = declarative_base()
 
+#Reserved instrument name for a place in a group that anyone can take, whatever they play. Used for social activities.
+#It only exists in the pages and in what they send us: in the database these players have no instrumentname, and the number of places is in group.noinstrument
+NOINSTRUMENT = 'None'
+
+#converts between an instrumentname as it is in the database and as it is shown in the group editor
+def showinstrument(instrumentname):
+    return instrumentname or NOINSTRUMENT
+
+def readinstrument(instrumentname):
+    return None if isreservedinstrument(instrumentname) else instrumentname
+
+def isreservedinstrument(instrumentname):
+    return (instrumentname or '').strip().lower() in ('', NOINSTRUMENT.lower())
+
 def shutdown_session(exception=None):
     Session.remove()
 
@@ -165,6 +179,7 @@ class group(Base):
     lastchecked = Column(DateTime, default=func.current_date())
     version = Column(Integer, default=0)
     log = Column(Text(convert_unicode=True))
+    noinstrument = Column(Integer, default=0, server_default='0')   #number of places for people without an instrument
 
     @property
     def serialize(self):
@@ -173,7 +188,7 @@ class group(Base):
     #returns the total number of players that are needed for this group
     @property
     def totalinstrumentation(self):
-        total = 0
+        total = int(self.noinstrument or 0)
         for i in getconfig('Instruments').split(","):
             total = total + int(getattr(self,i))
         return int(total)
@@ -204,8 +219,8 @@ class group(Base):
                 'Maximum level': str(number(self.maximumlevel) or 'Auto'),
                 'Counts towards play totals': 'Yes' if number(self.ismusical) else 'No'
             },
-            'chairs': {i: number(getattr(self,i)) for i in getconfig('Instruments').split(",")},
-            'players': {p.userid: ('%s %s' % (p.firstname or '', p.lastname or ''), p.instrumentname or '') for p in players}
+            'chairs': dict([(i, number(getattr(self,i))) for i in getconfig('Instruments').split(",")] + [(NOINSTRUMENT, number(self.noinstrument))]),
+            'players': {p.userid: ('%s %s' % (p.firstname or '', p.lastname or ''), showinstrument(p.instrumentname)) for p in players}
         }
 
     #adds an entry to this group's history. Doesn't commit, so the entry is only kept if the change it describes is.
@@ -354,8 +369,8 @@ class group(Base):
             
     #adds a single player to this group. The object passed in needs to have at least a userid
     def addplayer(self,session,player,instrumentname):
-        #check if this user plays this instrument
-        if session.query(instrument).filter(instrument.userid == player.userid, instrument.instrumentname == instrumentname).first() is None:
+        #check if this user plays this instrument. Anyone can take a place that has no instrument
+        if instrumentname is not None and session.query(instrument).filter(instrument.userid == player.userid, instrument.instrumentname == instrumentname).first() is None:
             log('ADDPLAYER: Found that player %s %s does not play instrument %s, cannot assign them to group %s' % (player.firstname,player.lastname,instrumentname,self.groupid))
             raise Exception('Found that player %s %s does not play instrument %s, cannot assign them to group %s' % (player.firstname,player.lastname,instrumentname,self.groupid))
         #if the player is already in this group, don't make another groupassignment, just log it.
@@ -421,8 +436,10 @@ def describechanges(before,after):
     chairs = ['%s %s to %s' % (i, before['chairs'].get(i,0), n) for i, n in after['chairs'].items() if n != before['chairs'].get(i,0)]
     if chairs and not isnew:
         lines.append('Chairs changed: %s' % ', '.join(chairs))
-    added = ['%s (%s)' % p for u, p in after['players'].items() if u not in before['players']]
-    removed = ['%s (%s)' % p for u, p in before['players'].items() if u not in after['players']]
+    def describe(p):
+        return p[0] if p[1] == NOINSTRUMENT else '%s (%s)' % p
+    added = [describe(p) for u, p in after['players'].items() if u not in before['players']]
+    removed = [describe(p) for u, p in before['players'].items() if u not in after['players']]
     if added:
         lines.append('Added %s' % ', '.join(added))
     if removed:
@@ -646,6 +663,8 @@ def getannouncement(session,announcementid):
 
 #add the columns for each instrument in the application configuration to the group, grouptemplate, music and location tables
 instrumentlist = getconfig('Instruments').split(",")
+if any(isreservedinstrument(i) for i in instrumentlist):
+    raise CriticalError('The Instruments setting has a blank instrument or one called "%s". That name is reserved for places in a group without an instrument.' % NOINSTRUMENT)
 log('Setting up columns for instruments in database: %s' % getconfig('Instruments'))
 for i in instrumentlist:
     setattr(group, i, Column(Integer, default='0'))
@@ -656,6 +675,10 @@ for i in instrumentlist:
 log('Synchronising database schema...')
 try:
     Base.metadata.create_all(engine)
+    #create_all doesn't add columns to tables that already exist
+    if 'noinstrument' not in [c['name'] for c in sqlalchemy.inspect(engine).get_columns('groups')]:
+        engine.execute('ALTER TABLE groups ADD COLUMN IF NOT EXISTS noinstrument INTEGER DEFAULT 0')
+        log('Added the noinstrument column to the groups table')
     log('Sucessfully synchronised database schema')
 except Exception as ex:
         log('Failed to synchronise database schema with exception: %s.' % ex)
@@ -835,19 +858,19 @@ def importusers(file):
                 session.add(thisuser)
                 log('Created user: %s %s' % (thisuser.firstname, thisuser.lastname))
                 session.commit()
-                if row[4] != '':
+                if not isreservedinstrument(row[4]):
                     instrument1 = instrument(userid = thisuser.userid, instrumentname = row[4].capitalize().replace(" ", ""), level = row[5], isprimary = 1, isactive = 1)
                     session.add(instrument1)
                     log('Created instrument listing: %s at level %s for %s' % (instrument1.instrumentname, instrument1.level, thisuser.firstname))
-                if row[6] != '':
+                if not isreservedinstrument(row[6]):
                     instrument2 = instrument(userid = thisuser.userid, instrumentname = row[6].capitalize().replace(" ", ""), level = row[7], isprimary = 0, isactive = 1)
                     session.add(instrument2)
                     log('Created instrument listing: %s at level %s for %s' % (instrument2.instrumentname, instrument2.level, thisuser.firstname))
-                if row[8] != '':
+                if not isreservedinstrument(row[8]):
                     instrument3 = instrument(userid = thisuser.userid, instrumentname = row[8].capitalize().replace(" ", ""), level = row[9], isprimary = 0, isactive = 1)
                     session.add(instrument3)
                     log('Created instrument listing: %s at level %s for %s' % (instrument3.instrumentname, instrument3.level, thisuser.firstname))
-                if row[10] != '':
+                if not isreservedinstrument(row[10]):
                     instrument4 = instrument(userid = thisuser.userid, instrumentname = row[10].capitalize().replace(" ", ""), level = row[11], isprimary = 0, isactive = 1)
                     session.add(instrument4)
                     log('Created instrument listing: %s at level %s for %s' % (instrument4.instrumentname, instrument4.level, thisuser.firstname))

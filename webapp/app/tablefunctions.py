@@ -287,9 +287,10 @@ def autofill(session, thisgroup, thisperiod, primary_only, assignments, excluded
 
 
 def geteditoroptions(session, thisgroup, selectedperiod, musicid=None):
+    # people who don't play anything are included, because they can still take a place that has no instrument
     players = session.query(user.userid, user.firstname, user.lastname, user.agecategory, instrument.instrumentname, instrument.level, instrument.isprimary
-                            ).join(instrument, instrument.userid == user.userid
-                                   ).filter(user.isactive == 1, instrument.isactive == 1)
+                            ).outerjoin(instrument, and_(instrument.userid == user.userid, instrument.isactive == 1)
+                                        ).filter(user.isactive == 1)
     musics = session.query(music).filter(music.isactive == 1)
     locations = session.query(location)
     groups = {}
@@ -328,9 +329,9 @@ def geteditoroptions(session, thisgroup, selectedperiod, musicid=None):
             groups[a.groupid]['players'].append({
                 'userid': a.userid,
                 'name': '%s %s' % (a.firstname or '', a.lastname or ''),
-                'instrumentname': a.instrumentname
+                'instrumentname': showinstrument(a.instrumentname)
             })
-            elsewhere[a.userid] = {'groupid': a.groupid, 'instrumentname': a.instrumentname}
+            elsewhere[a.userid] = {'groupid': a.groupid, 'instrumentname': showinstrument(a.instrumentname)}
 
     # the number of times each player has played this group's music in other groups
     musiccounts = {}
@@ -351,7 +352,7 @@ def geteditoroptions(session, thisgroup, selectedperiod, musicid=None):
             'userid': p.userid,
             'name': '%s %s' % (p.firstname or '', p.lastname or ''),
             'agecategory': p.agecategory or '',
-            'instrumentname': p.instrumentname,
+            'instrumentname': showinstrument(p.instrumentname),
             'level': p.level,
             'isprimary': p.isprimary,
             'musiccount': musiccounts.get(p.userid, 0),
@@ -396,7 +397,7 @@ def applymoves(session, thisgroup, thisperiod, thisuser, moves):
             old = session.query(groupassignment).filter(
                 groupassignment.userid == m['userid'],
                 groupassignment.groupid == g.groupid,
-                groupassignment.instrumentname == m['from']['instrumentname']
+                groupassignment.instrumentname == readinstrument(m['from']['instrumentname'])
             ).first()
             if old is None:
                 raise ValidationError('%s has changed since you opened this page, so the swap is out of date. Refresh the page and try again.' % g.groupname)
@@ -415,7 +416,7 @@ def applymoves(session, thisgroup, thisperiod, thisuser, moves):
                 raise ValidationError('%s is already playing in %s.' % (player.firstname, clash.groupname))
             if player.isactive != 1 or player.arrival > thisperiod.starttime or player.departure < thisperiod.endtime:
                 raise ValidationError('%s %s is not at camp in this period.' % (player.firstname, player.lastname))
-            g.addplayer(session, player, m['to']['instrumentname'])
+            g.addplayer(session, player, readinstrument(m['to']['instrumentname']))
             session.flush()
     for g in changed.values():
         g.version = (g.version or 0) + 1

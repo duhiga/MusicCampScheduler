@@ -338,93 +338,53 @@ def editgroup(logonid,groupid,periodid=None):
             else:
                 selectedperiod = currentperiod
             thislocation = session.query(location).join(group).filter(group.groupid == groupid).first()
-            #gets the list of players playing in the given group
-            thisgroupplayers = session.query(user.userid, user.firstname, user.lastname, groupassignment.instrumentname).join(groupassignment).join(group).\
-                                    filter(group.groupid == thisgroup.groupid).order_by(groupassignment.instrumentname).all()
-            thisgroupplayers_serialized = []
-            for p in thisgroupplayers:
-                    thisgroupplayers_serialized.append({'userid': p.userid, 'firstname': p.firstname, 'lastname': p.lastname,
-                    'instrumentname': p.instrumentname})
-            
-            if selectedperiod is not None:
-                #Finds all players who are already playing in this period (except in this specific group)
-                playersPlayingInPeriod = session.query(user.userid).join(groupassignment).join(group).filter(group.groupid != thisgroup.groupid).filter(group.periodid == selectedperiod.periodid)
-                #finds all players who are available to play in this group (they aren't already playing in other groups)
-                playersdump = session.query(user.userid,user.firstname,user.lastname,user.agecategory,instrument.instrumentname,instrument.level,instrument.isprimary).\
-                            join(instrument, instrument.userid == user.userid).filter(~user.userid.in_(playersPlayingInPeriod), user.isactive == 1, user.arrival <= selectedperiod.starttime, user.departure >= selectedperiod.endtime, instrument.isactive == 1)
-            else:
-                playersdump = session.query(user.userid,user.firstname,user.lastname,user.agecategory,instrument.instrumentname,instrument.level,instrument.isprimary).\
-                            join(instrument, instrument.userid == user.userid).filter(user.isactive == 1, instrument.isactive == 1)
-            
-            #if this group has music selected, get the playcounts for the music for each potential player to show to the user
-            if thisgroup.musicid is not None:
-                # get a count of the amount of times that each potential player has played in this group
-                musiccounts_subquery = session.query(
-                    user.userid.label('musiccounts_userid'),
-                    func.count(user.userid).label("musiccount")
-                ).group_by(
-                    user.userid
-                ).outerjoin(groupassignment, groupassignment.userid == user.userid
-                            ).outerjoin(group, group.groupid == groupassignment.groupid
-                                        ).outerjoin(instrument, and_(groupassignment.instrumentname == instrument.instrumentname, user.userid == instrument.userid)
-                                                    ).filter(
-                    group.ismusical == 1,
-                    group.periodid != None,
-                    group.groupid != thisgroup.groupid,
-                    # grab all groups that share a musicid with this group
-                    group.musicid == thisgroup.musicid
-                ).subquery()
-                playersdump = playersdump.outerjoin(musiccounts_subquery, musiccounts_subquery.c.musiccounts_userid == user.userid).add_columns(musiccounts_subquery.c.musiccount)
-            
-            playersdump = playersdump.all()
-            
-            playersdump_serialized = []
-            for p in playersdump:
-                playersdump_serialized.append({'userid': p.userid, 'firstname': p.firstname, 'lastname': p.lastname,
-                    'agecategory': p.agecategory, 'instrumentname': p.instrumentname, 'level': p.level, 'isprimary': p.isprimary, 'musiccount': p.musiccount if hasattr(p, 'musiccount') else 0})
+            #gets the list of players playing in the given group, along with their level on the instrument they're playing
+            thisgroupplayers = session.query(user.userid, user.firstname, user.lastname, user.agecategory, groupassignment.instrumentname, instrument.level, instrument.isprimary
+                                ).join(groupassignment, groupassignment.userid == user.userid
+                                ).outerjoin(instrument, and_(instrument.userid == user.userid, instrument.instrumentname == groupassignment.instrumentname)
+                                ).filter(groupassignment.groupid == thisgroup.groupid).order_by(groupassignment.groupassignmentid).all()
+            instruments = getconfig('Instruments').split(",")
 
-            #Get a list of the available music not being used in the period selected
-            if selectedperiod is not None:
-                musics_used_query = session.query(music.musicid).join(group).join(period).filter(period.periodid == selectedperiod.periodid, group.groupid != thisgroup.groupid)
-                musics = session.query(music).filter(~music.musicid.in_(musics_used_query), music.isactive == 1).all()
-            else:
-                musics = session.query(music).filter(music.isactive == 1).order_by(music.composer).all()
-            musics_serialized = [i.serialize for i in musics]
-
-            #get a list of the locations not being used in this period
-            if selectedperiod is not None:
-                locations_used_query = session.query(location.locationid).join(group).join(period).filter(period.periodid == selectedperiod.periodid, group.groupid != thisgroup.groupid, location.locationname != 'None')
-                locations = session.query(location).filter(~location.locationid.in_(locations_used_query)).all()
-            else:
-                locations = session.query(location).all()
-            debuglog('GROUPEDIT: This groups status is %s' % thisgroup.status)
-
-            #find all group templates to show in a dropdown
-            grouptemplates = session.query(grouptemplate).all()
-            grouptemplates_serialized = [i.serialize for i in grouptemplates]
+            #everything the editor's javascript needs to draw the group
+            editordata = {
+                'instruments': instruments,
+                'maximumlevel': int(getconfig('MaximumLevel')),
+                'counts': {i: int(getattr(thisgroup,i) or 0) for i in instruments},
+                'groupplayers': [{
+                    'userid': p.userid,
+                    'name': '%s %s' % (p.firstname or '', p.lastname or ''),
+                    'agecategory': p.agecategory or '',
+                    'instrumentname': p.instrumentname,
+                    'level': p.level,
+                    'isprimary': p.isprimary
+                } for p in thisgroupplayers],
+                'templates': [{
+                    'name': t.grouptemplatename,
+                    'minimumlevel': t.minimumlevel or 0,
+                    'maximumlevel': t.maximumlevel or 0,
+                    'locationid': t.defaultlocationid,
+                    'instruments': {i: int(getattr(t,i) or 0) for i in instruments}
+                } for t in session.query(grouptemplate).order_by(grouptemplate.grouptemplatename).all()],
+                'options': geteditoroptions(session,thisgroup,selectedperiod,thisgroup.musicid),
+                'musicid': thisgroup.musicid,
+                'locationid': thisgroup.locationid
+            }
+            thismusic = getmusic(session,thisgroup.musicid)
+            editordata['musicname'] = '%s - %s' % (thismusic.composer or 'Unknown', thismusic.musicname or 'Untitled') if thismusic else ''
+            editordata['locationname'] = thislocation.locationname if thislocation else ''
+            #the period being edited is always offered, even if someone in the group can't make it
+            if selectedperiod is not None and selectedperiod not in periods:
+                periods.append(selectedperiod)
+                periods.sort(key=lambda p: p.starttime)
 
             template = render_template('editgroup.html', \
-                                currentperiod=currentperiod, \
                                 selectedperiod=selectedperiod, \
-                                campname=getconfig('Name'), favicon=getconfig('Favicon_URL'), instrumentlist=getconfig('Instruments').split(","), supportemailaddress=getconfig('SupportEmailAddress'), \
+                                campname=getconfig('Name'), favicon=getconfig('Favicon_URL'), instrumentlist=instruments, supportemailaddress=getconfig('SupportEmailAddress'), \
                                 thisgroup=thisgroup, \
-                                thisgroupplayers=thisgroupplayers, \
                                 thisuser=thisuser, \
                                 periods=periods, \
-                                thislocation=thislocation, \
-                                locations=locations, \
-                                playersdump=playersdump, \
-                                playersdump_serialized=playersdump_serialized, \
-                                thisgroupplayers_serialized=thisgroupplayers_serialized, \
                                 maximumlevel=int(getconfig('MaximumLevel')), \
-                                grouptemplates=grouptemplates, \
-                                grouptemplates_serialized=grouptemplates_serialized, \
-                                musics=musics, \
-                                musics_serialized=musics_serialized, \
-                                thismusic=getmusic(session,thisgroup.musicid), \
-                                instrumentlist_string=getconfig('Instruments'), \
-                                groupmin=thisgroup.getminlevel(session), \
-                                groupmax=thisgroup.getmaxlevel(session), \
+                                editordata=editordata, \
                                 requestor=requestor, \
                                 )
             
@@ -446,7 +406,7 @@ def editgroup(logonid,groupid,periodid=None):
             #format the packet received from the server as JSON
             content = request.json
             if content['groupname'] == '' or content['groupname'] == 'null' or content['groupname'] is None:
-                raise Exception('You must give this group a name before saving or autofilling.')
+                raise Exception('You must give this group a name before saving.')
             if content['periodid'] != '' and content['periodid'] != 'null' and content['periodid'] is not None:
                 thisperiod = session.query(period).filter(period.periodid == content['periodid']).first()
             else:
@@ -457,19 +417,20 @@ def editgroup(logonid,groupid,periodid=None):
 
             #add the content in the packet to this group's attributes
             for key,value in content.items():
-                if (value is None or value == 'null' or value == '') and key != 'primary_only':
+                if value is None or value == 'null' or value == '':
                     debuglog('Setting %s to be NULL' % (key))
                     setattr(thisgroup,key,None)
-                elif key != 'primary_only':
+                else:
                     debuglog('Setting %s to be %s' % (key, value))
                     setattr(thisgroup,key,value)
             if groupid == None:
                 session.add(thisgroup)
                 thisgroup.requesttime = datetime.datetime.now()
-                session.commit()
+                #flush rather than commit: this gives us a groupid, but nothing is left behind if one of the checks below fails
+                session.flush()
 
             if content['locationid'] is not None and content['locationid'] != '':
-                location_clash = session.query(location.locationname, group.groupid).join(group).join(period).filter(period.periodid == thisperiod.periodid, location.locationid == content['locationid'], group.groupid != thisgroup.groupid).first()
+                location_clash = session.query(location.locationname, group.groupid).join(group).join(period).filter(period.periodid == thisperiod.periodid, location.locationid == content['locationid'], location.locationname != 'None', group.groupid != thisgroup.groupid).first()
                 if location_clash is not None:
                     debuglog('Group %s is already using this location %s' % (location_clash.groupid, location_clash.locationname))
                     raise Exception('This location is already being used at this time. Select another.')
@@ -510,38 +471,21 @@ def editgroup(logonid,groupid,periodid=None):
                     ):
                 raise Exception('Confirmed groups must have a name, assigned period, assigned location and no empty player slots.')
 
-            if content['submittype'] == 'autofill':
-                debuglog('GROUPEDIT: User selected to autofill the group')
-                debuglog('GROUPEDIT: Primary_only switch set to %s' % content['primary_only'])
-                if content['periodid'] == '' or content['periodid'] is None:
-                    raise Exception('You must select a period before autofilling')
-                else:
-                    if thisperiod is not None:
-                        #get the optimal list of players to be filled into this group
-                        final_list = autofill(session,thisgroup,thisperiod,int(content['primary_only']))
-                        #create group assignments for each player in the final_list
-                        thisgroup.addplayers(session,final_list)
-
             #Check for empty instrument slots if group is set to confirmed - if there are empties we have to switch it back to queued
             if thisgroup.status == 'Confirmed':
-                for i in getconfig('Instruments').split(","):
-                    debuglog('This group has a required %s number of %s and an assigned %s.' % (i, getattr(thisgroup,i), session.query(user).join(groupassignment).filter(groupassignment.groupid == thisgroup.groupid, groupassignment.instrumentname == i).count()))
-                    if thisgroup.locationid is None or thisgroup.locationid == '' or thisgroup.totalinstrumentation != thisgroup.totalallocatedplayers:
-                        thisgroup.status = 'Queued'
-                        session.merge(thisgroup)
-                        session.commit()
-                        url = '/user/' + str(thisuser.logonid) + '/group/' + str(thisgroup.groupid) + '/edit/'
-                        
-                        flash(u'Changes Partially Saved','message')
-                        return jsonify(message = 'Your group is not confirmed because there are empty instrument slots or your location is blank. Your other changes have been saved.', url = url)
-            thisgroup.version += 1
+                #count using this session, so that the players being saved right now are included
+                allocatedplayers = session.query(groupassignment).filter(groupassignment.groupid == thisgroup.groupid).count()
+                debuglog('This group requires %s players and has %s assigned.' % (thisgroup.totalinstrumentation, allocatedplayers))
+                if thisgroup.totalinstrumentation != allocatedplayers:
+                    thisgroup.status = 'Queued'
+                    thisgroup.version = (thisgroup.version or 0) + 1
+                    session.commit()
+                    url = '/user/' + str(thisuser.logonid) + '/group/' + str(thisgroup.groupid) + '/edit/'
+                    return jsonify(message = 'Your changes are saved, but the group is still queued because it has empty chairs. Fill or remove them to confirm it.', url = url, saved = True, status = thisgroup.status, version = thisgroup.version)
+            thisgroup.version = (thisgroup.version or 0) + 1
             session.merge(thisgroup)
             session.commit()
-            if content['submittype'] == 'autofill':
-                url = '/user/' + str(thisuser.logonid) + '/group/' + str(thisgroup.groupid) + '/edit/'
-                message = 'none'
-                flash(u'Autofill Completed','message')
-            elif content['submittype'] == 'save':
+            if content['submittype'] == 'save':
                 if groupid == None:
                     url = '/user/' + str(thisuser.logonid) + '/group/' + str(thisgroup.groupid) + '/edit/'
                 else:
@@ -555,7 +499,7 @@ def editgroup(logonid,groupid,periodid=None):
                 else:
                     flash(u'Changes Saved','success')
             
-            return jsonify(message = message, url = url)
+            return jsonify(message = message, url = url, saved = True, status = thisgroup.status, version = thisgroup.version)
     
     except Exception as ex:
         handle_exception(request.method, thisuser.firstname, thisuser.lastname, ex)
@@ -570,6 +514,67 @@ def editgroup(logonid,groupid,periodid=None):
 @app.route('/user/<logonid>/group/<groupid>/period/<periodid>/edit/', methods=['GET', 'POST', 'DELETE'])
 def editgroupperiod(logonid,groupid,periodid):
     return editgroup(logonid,groupid,periodid)
+
+#Used by the group editor to see what's available when the user picks a different period or piece of music. Doesn't save anything.
+@app.route('/user/<logonid>/group/<groupid>/editoroptions/')
+def editgroupoptions(logonid,groupid):
+    session = Session()
+    try:
+        thisuser = getuser(session,logonid,True)
+    except Exception as ex:
+        return jsonify(message = str(ex))
+    try:
+        if thisuser.isadmin != 1:
+            raise Exception('You do not have permission to do this')
+        thisgroup = group() if groupid == 'new' else getgroup(session,groupid)
+        thisperiod = getperiod(session,request.args.get('periodid') or None)
+        return jsonify(message = 'none', options = geteditoroptions(session,thisgroup,thisperiod,request.args.get('musicid') or None))
+    except Exception as ex:
+        handle_exception(request.method, thisuser.firstname, thisuser.lastname, ex)
+        return jsonify(message = 'Could not check who is available. %s' % ex)
+    finally:
+        session.rollback()
+
+#Used by the group editor to find players for the empty chairs in the group as it currently appears on the page.
+#Returns the suggested players and doesn't save anything - the user can keep editing and save when they're ready.
+@app.route('/user/<logonid>/group/<groupid>/autofill/', methods=['POST'])
+def autofillgroup(logonid,groupid):
+    session = Session()
+    try:
+        thisuser = getuser(session,logonid,True)
+    except Exception as ex:
+        return jsonify(message = str(ex))
+    try:
+        if thisuser.isadmin != 1:
+            raise Exception('You do not have permission to do this')
+        content = request.json
+        thisperiod = getperiod(session,content.get('periodid') or None)
+        if thisperiod is None:
+            raise ValidationError('Select a period before autofilling.')
+        #build a copy of the group as it appears on the page. This is never added to the session, so it can't be saved
+        draft = group(
+            groupid = None if groupid == 'new' else getgroup(session,groupid).groupid,
+            groupname = content.get('groupname') or None,
+            musicid = content.get('musicid') or None,
+            minimumlevel = int(content.get('minimumlevel') or 0),
+            maximumlevel = int(content.get('maximumlevel') or 0)
+        )
+        for i in getconfig('Instruments').split(","):
+            setattr(draft,i,int(content.get(i) or 0))
+        assignment = namedtuple('assignment', ['userid','instrumentname'])
+        assignments = [assignment(p['userid'],p['instrumentname']) for p in content['objects']]
+        minlevel = draft.getminlevel(session,assignments)
+        maxlevel = draft.getmaxlevel(session,assignments)
+        if minlevel == 0 or maxlevel == 0:
+            raise ValidationError('Set a minimum and maximum level, or seat at least one player so the level can be worked out.')
+        players = autofill(session,draft,thisperiod,int(content.get('primary_only') or 0),assignments)
+        return jsonify(message = 'none', minlevel = minlevel, maxlevel = maxlevel,
+                        players = [{'userid': p.userid, 'instrumentname': p.instrumentname} for p in players])
+    except Exception as ex:
+        handle_exception(request.method, thisuser.firstname, thisuser.lastname, ex)
+        return jsonify(message = str(ex))
+    finally:
+        session.rollback()
 
 @app.route('/user/<logonid>/grouphistory/')
 def grouphistory(logonid):

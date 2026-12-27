@@ -107,12 +107,19 @@ def getgroupname(session, thisgroup):
     return name
 
 # iterates through the empty slots in a group and finds players to potentially fill them. returns a list of players.
+# assignments is an optional list of objects with a userid and instrumentname: the players in an unsaved draft of the group.
+# If it isn't given, the players saved in the database are used. This function never writes to the database.
 
 
-def autofill(session, thisgroup, thisperiod, primary_only=0):
+def autofill(session, thisgroup, thisperiod, primary_only=0, assignments=None):
+    if assignments is None:
+        assignments = session.query(groupassignment.userid, groupassignment.instrumentname).filter(
+            groupassignment.groupid == thisgroup.groupid).all()
+    # nobody can be picked twice, whether they're already in the group or get picked for an earlier instrument
+    takenuserids = [a.userid for a in assignments]
     # get the minimum level of this group
-    minlevel = thisgroup.getminlevel(session)
-    maxlevel = thisgroup.getmaxlevel(session)
+    minlevel = thisgroup.getminlevel(session, assignments)
+    maxlevel = thisgroup.getmaxlevel(session, assignments)
     if minlevel == 0 or maxlevel == 0:
         raise NameError(
             'You cannot autofill with all empty players and an auto minimum or maximum level. Set the level or pick at least one player.')
@@ -121,8 +128,7 @@ def autofill(session, thisgroup, thisperiod, primary_only=0):
         if int(getattr(thisgroup, i)) > 0:
             debuglog('AUTOFILL: Group has configured %s total players for instrument %s' % (
                 getattr(thisgroup, i), i))
-            currentinstrumentplayers = session.query(user).join(groupassignment).filter(
-                groupassignment.groupid == thisgroup.groupid, groupassignment.instrumentname == i).all()
+            currentinstrumentplayers = [a for a in assignments if a.instrumentname == i]
             requiredplayers = int(getattr(thisgroup, i)) - \
                 len(currentinstrumentplayers)
             debuglog('AUTOFILL: Found %s current players for instrument %s' %
@@ -130,7 +136,7 @@ def autofill(session, thisgroup, thisperiod, primary_only=0):
             debuglog('AUTOFILL: We need to autofill %s extra players for instrument %s' % (
                 requiredplayers, i))
             if requiredplayers > 0:
-                # get the userids of everyone that's already playing in something this period
+                # get the userids of everyone that's already playing in another group this period
                 everyone_playing_in_period_query = session.query(
                     user.userid.label(
                         'everyone_playing_in_period_query_userid')
@@ -138,7 +144,8 @@ def autofill(session, thisgroup, thisperiod, primary_only=0):
                        ).join(group
                               ).join(period
                                      ).filter(
-                    period.periodid == thisperiod.periodid
+                    period.periodid == thisperiod.periodid,
+                    group.groupid != thisgroup.groupid
                 )
 
                 # combine the last query with another query, finding everyone that both plays an instrument that's found in thisgroup AND isn't in the list of users that are already playing in this period.
@@ -148,6 +155,7 @@ def autofill(session, thisgroup, thisperiod, primary_only=0):
                 ).outerjoin(instrument
                             ).filter(
                     ~user.userid.in_(everyone_playing_in_period_query),
+                    ~user.userid.in_(takenuserids),
                     user.isactive == 1,
                     user.arrival <= thisperiod.starttime,
                     user.departure >= thisperiod.endtime
@@ -269,5 +277,67 @@ def autofill(session, thisgroup, thisperiod, primary_only=0):
                         debuglog('AUTOFILL: Found %s %s to play %s with totals - isprimary:%s musiccount:%s groupcount:%s playcount:%s ' %
                                  (pl.firstname, pl.lastname, pl.isprimary, pl.isprimary, pl.musiccount, pl.groupcount, pl.playcount))
                         final_list.append(pl)
+                        takenuserids.append(pl.userid)
     debuglog('AUTOFILL: Completed autofill selections')
     return final_list
+
+
+# Finds everything the group editor offers for a given period: the players, music and locations that aren't being used by another group.
+# If there is no period selected, everything active is returned.
+
+
+def geteditoroptions(session, thisgroup, selectedperiod, musicid=None):
+    players = session.query(user.userid, user.firstname, user.lastname, user.agecategory, instrument.instrumentname, instrument.level, instrument.isprimary
+                            ).join(instrument, instrument.userid == user.userid
+                                   ).filter(user.isactive == 1, instrument.isactive == 1)
+    musics = session.query(music).filter(music.isactive == 1)
+    locations = session.query(location)
+
+    if selectedperiod is not None:
+        # all groups in this period, except this specific group
+        othergroups = [group.periodid == selectedperiod.periodid, group.groupid != thisgroup.groupid]
+        players = players.filter(
+            ~user.userid.in_(session.query(groupassignment.userid).join(group).filter(groupassignment.userid != None, *othergroups)),
+            user.arrival <= selectedperiod.starttime,
+            user.departure >= selectedperiod.endtime
+        )
+        musics = musics.filter(~music.musicid.in_(session.query(group.musicid).filter(group.musicid != None, *othergroups)))
+        locations = locations.filter(or_(
+            location.locationname == 'None',
+            ~location.locationid.in_(session.query(group.locationid).filter(group.locationid != None, *othergroups))
+        ))
+
+    # the number of times each player has played this group's music in other groups
+    musiccounts = {}
+    if musicid is not None:
+        musiccounts = dict(
+            (row.userid, row.musiccount) for row in session.query(
+                groupassignment.userid, func.count(groupassignment.userid).label('musiccount')
+            ).join(group).filter(
+                group.ismusical == 1,
+                group.periodid != None,
+                group.groupid != thisgroup.groupid,
+                group.musicid == musicid
+            ).group_by(groupassignment.userid).all())
+
+    return {
+        'players': [{
+            'userid': p.userid,
+            'name': '%s %s' % (p.firstname or '', p.lastname or ''),
+            'agecategory': p.agecategory or '',
+            'instrumentname': p.instrumentname,
+            'level': p.level,
+            'isprimary': p.isprimary,
+            'musiccount': musiccounts.get(p.userid, 0)
+        } for p in players.order_by(user.firstname, user.lastname).all()],
+        'musics': [{
+            'musicid': m.musicid,
+            'name': '%s - %s' % (m.composer or 'Unknown', m.musicname or 'Untitled'),
+            'instruments': {i: int(getattr(m, i) or 0) for i in instrumentlist}
+        } for m in musics.order_by(music.composer, music.musicname).all()],
+        'locations': [{
+            'locationid': l.locationid,
+            'name': l.locationname,
+            'capacity': l.capacity
+        } for l in locations.order_by(location.locationname).all()]
+    }

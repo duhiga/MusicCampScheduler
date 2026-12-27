@@ -200,8 +200,15 @@ class group(Base):
         else:
             self.log = self.log + ',' + now + ';' + text
 
-    def getAverageLevel(self,session):
+    #assignments is an optional list of objects with a userid and instrumentname. If given, it is used in place of the players saved in the database
+    def getAverageLevel(self,session,assignments=None):
         debuglog('GETAVERAGELEVEL: Getting average level of group %s' % (self.groupid))
+        if assignments is not None:
+            if len(assignments) == 0:
+                return None
+            return session.query(func.avg(instrument.level)).filter(
+                or_(*[and_(instrument.userid == a.userid, instrument.instrumentname == a.instrumentname) for a in assignments])
+            ).scalar()
         levelob = session.query(
             func.avg(instrument.level
             ).label('averageLevel')
@@ -216,11 +223,11 @@ class group(Base):
         return levelob.averageLevel
 
     #this function obtains the minimum level that players will be filled automatically into a group, depending on if it's explicitly set, or has players already assigned
-    def getminlevel(self,session):
+    def getminlevel(self,session,assignments=None):
         debuglog('GETMINLEVEL: finding minimum level of group %s' % (self.groupid))
         #if the group is set to "auto", i.e. blank or 0, find the minimum level of all the players currently playing in the group
         if self.minimumlevel is None or self.minimumlevel == '' or self.minimumlevel == '0' or self.minimumlevel == 0:
-            averageLevel = self.getAverageLevel(session)
+            averageLevel = self.getAverageLevel(session,assignments)
             #if we find at least one player in this group, set the minimumlevel to be the average level rounded down
             if averageLevel is not None:
                 # if the average level equals the maximum level possible, it is full of people of maximum level. Set the minimum auto assignment level to be the maximum
@@ -241,11 +248,11 @@ class group(Base):
         return int(level)
 
     #this function obtains the max level, depending on if it's explicitly set, or has players already assigned
-    def getmaxlevel(self,session):
+    def getmaxlevel(self,session,assignments=None):
         debuglog('GETMAXLEVEL: finding maximum level of group %s' % (self.groupid))
         #if the group is set to "auto", i.e. blank or 0, find the minimum level of all the players currently playing in the group
         if self.maximumlevel is None or self.maximumlevel == '' or self.maximumlevel == '0' or self.maximumlevel == 0:
-            averageLevel = self.getAverageLevel(session)
+            averageLevel = self.getAverageLevel(session,assignments)
             #if we find at least one player in this group, set the minimumlevel to be the average level, rounded up
             if averageLevel is not None:
                 # the minimum level will be the average level rounded up

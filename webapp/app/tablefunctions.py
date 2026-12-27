@@ -6,6 +6,7 @@ from sqlalchemy import *
 from sqlalchemy.orm import aliased
 from .config import *
 from .SMTPemail import *
+from .errors import *
 
 # Looks up the amount of times a user has participated in an "ismusical" group during the camp
 
@@ -109,14 +110,15 @@ def getgroupname(session, thisgroup):
 # iterates through the empty slots in a group and finds players to potentially fill them. returns a list of players.
 # assignments is an optional list of objects with a userid and instrumentname: the players in an unsaved draft of the group.
 # If it isn't given, the players saved in the database are used. This function never writes to the database.
+# excludeduserids is an optional list of people who must not be picked, on top of those who are already playing.
 
 
-def autofill(session, thisgroup, thisperiod, primary_only=0, assignments=None):
+def autofill(session, thisgroup, thisperiod, primary_only=0, assignments=None, excludeduserids=()):
     if assignments is None:
         assignments = session.query(groupassignment.userid, groupassignment.instrumentname).filter(
             groupassignment.groupid == thisgroup.groupid).all()
     # nobody can be picked twice, whether they're already in the group or get picked for an earlier instrument
-    takenuserids = [a.userid for a in assignments]
+    takenuserids = [a.userid for a in assignments] + list(excludeduserids)
     # get the minimum level of this group
     minlevel = thisgroup.getminlevel(session, assignments)
     maxlevel = thisgroup.getmaxlevel(session, assignments)
@@ -282,7 +284,8 @@ def autofill(session, thisgroup, thisperiod, primary_only=0, assignments=None):
     return final_list
 
 
-# Finds everything the group editor offers for a given period: the players, music and locations that aren't being used by another group.
+# Finds everything the group editor offers for a given period: the music and locations that aren't being used by another group, and every player.
+# Players in another group have that group's id and their instrument in it, and the details of those groups are returned as well.
 # If there is no period selected, everything active is returned.
 
 
@@ -292,12 +295,13 @@ def geteditoroptions(session, thisgroup, selectedperiod, musicid=None):
                                    ).filter(user.isactive == 1, instrument.isactive == 1)
     musics = session.query(music).filter(music.isactive == 1)
     locations = session.query(location)
+    groups = {}
+    elsewhere = {}
 
     if selectedperiod is not None:
         # all groups in this period, except this specific group
         othergroups = [group.periodid == selectedperiod.periodid, group.groupid != thisgroup.groupid]
         players = players.filter(
-            ~user.userid.in_(session.query(groupassignment.userid).join(group).filter(groupassignment.userid != None, *othergroups)),
             user.arrival <= selectedperiod.starttime,
             user.departure >= selectedperiod.endtime
         )
@@ -306,6 +310,30 @@ def geteditoroptions(session, thisgroup, selectedperiod, musicid=None):
             location.locationname == 'None',
             ~location.locationid.in_(session.query(group.locationid).filter(group.locationid != None, *othergroups))
         ))
+
+        for g in session.query(group.groupid, group.groupname, group.status, group.musicwritein, music.composer, music.musicname, location.locationname
+                               ).outerjoin(music, music.musicid == group.musicid
+                                           ).outerjoin(location, location.locationid == group.locationid
+                                                       ).filter(*othergroups).all():
+            groups[g.groupid] = {
+                'groupid': g.groupid,
+                'name': g.groupname or 'Unnamed group',
+                'absent': g.groupname == 'absent',
+                'status': g.status or '',
+                'music': '%s - %s' % (g.composer or 'Unknown', g.musicname or 'Untitled') if g.composer or g.musicname else g.musicwritein or '',
+                'location': g.locationname or '',
+                'players': []
+            }
+        for a in session.query(groupassignment.groupid, groupassignment.instrumentname, user.userid, user.firstname, user.lastname
+                               ).join(user, user.userid == groupassignment.userid
+                                      ).join(group, group.groupid == groupassignment.groupid
+                                             ).filter(*othergroups).order_by(user.firstname, user.lastname).all():
+            groups[a.groupid]['players'].append({
+                'userid': a.userid,
+                'name': '%s %s' % (a.firstname or '', a.lastname or ''),
+                'instrumentname': a.instrumentname
+            })
+            elsewhere[a.userid] = {'groupid': a.groupid, 'instrumentname': a.instrumentname}
 
     # the number of times each player has played this group's music in other groups
     musiccounts = {}
@@ -321,6 +349,7 @@ def geteditoroptions(session, thisgroup, selectedperiod, musicid=None):
             ).group_by(groupassignment.userid).all())
 
     return {
+        'groups': groups,
         'players': [{
             'userid': p.userid,
             'name': '%s %s' % (p.firstname or '', p.lastname or ''),
@@ -328,7 +357,8 @@ def geteditoroptions(session, thisgroup, selectedperiod, musicid=None):
             'instrumentname': p.instrumentname,
             'level': p.level,
             'isprimary': p.isprimary,
-            'musiccount': musiccounts.get(p.userid, 0)
+            'musiccount': musiccounts.get(p.userid, 0),
+            'elsewhere': elsewhere.get(p.userid)
         } for p in players.order_by(user.firstname, user.lastname).all()],
         'musics': [{
             'musicid': m.musicid,
@@ -341,3 +371,55 @@ def geteditoroptions(session, thisgroup, selectedperiod, musicid=None):
             'capacity': l.capacity
         } for l in locations.order_by(location.locationname).all()]
     }
+
+
+# Saves the changes that the group editor's swaps make to other groups in the same period. Doesn't commit.
+# Each move is one person: 'from' and 'to' are the place they leave and take in another group, or None if they're not in another group.
+# Returns the groups that were changed.
+
+
+def applymoves(session, thisgroup, thisperiod, thisuser, moves):
+    def getothergroup(groupid):
+        g = getgroup(session, groupid)
+        if g.groupid == thisgroup.groupid or g.periodid != thisperiod.periodid or g.groupname == 'absent':
+            raise ValidationError('Players can only be swapped with another group in the same period.')
+        return g
+
+    # a swap trades one player for another, so every place that is left in another group has to be taken again
+    def places(key):
+        return sorted((int(m[key]['groupid']), m[key]['instrumentname']) for m in moves if m[key])
+    if places('from') != places('to'):
+        raise ValidationError('A swap would leave an empty chair in another group.')
+
+    changed = {}
+    for m in moves:
+        if m['from']:
+            g = getothergroup(m['from']['groupid'])
+            old = session.query(groupassignment).filter(
+                groupassignment.userid == m['userid'],
+                groupassignment.groupid == g.groupid,
+                groupassignment.instrumentname == m['from']['instrumentname']
+            ).first()
+            if old is None:
+                raise ValidationError('%s has changed since you opened this page, so the swap is out of date. Refresh the page and try again.' % g.groupname)
+            session.delete(old)
+            changed[g.groupid] = g
+    session.flush()
+    for m in moves:
+        if m['to']:
+            g = getothergroup(m['to']['groupid'])
+            player = getuser(session, m['userid'])
+            clash = session.query(group.groupname).join(groupassignment).filter(
+                groupassignment.userid == player.userid, group.periodid == thisperiod.periodid).first()
+            if clash is not None:
+                raise ValidationError('%s is already playing in %s.' % (player.firstname, clash.groupname))
+            if player.isactive != 1 or player.arrival > thisperiod.starttime or player.departure < thisperiod.endtime:
+                raise ValidationError('%s %s is not at camp in this period.' % (player.firstname, player.lastname))
+            g.addplayer(session, player, m['to']['instrumentname'])
+            session.flush()
+            g.addtolog('Swapped in %s %s on %s from group %s (by %s %s)' % (
+                player.firstname, player.lastname, m['to']['instrumentname'],
+                (thisgroup.groupname or '').replace(',', ' ').replace(';', ' '), thisuser.firstname, thisuser.lastname))
+    for g in changed.values():
+        g.version = (g.version or 0) + 1
+    return list(changed.values())

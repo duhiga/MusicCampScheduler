@@ -405,6 +405,8 @@ def editgroup(logonid,groupid,periodid=None):
         if request.method == 'POST':
             #format the packet received from the server as JSON
             content = request.json
+            #swaps with other groups are saved separately from this group's attributes
+            moves = content.pop('moves', None) or []
             if content['groupname'] == '' or content['groupname'] == 'null' or content['groupname'] is None:
                 raise Exception('You must give this group a name before saving.')
             if content['periodid'] != '' and content['periodid'] != 'null' and content['periodid'] is not None:
@@ -440,6 +442,12 @@ def editgroup(logonid,groupid,periodid=None):
                 if music_clash is not None:
                     debuglog('Group %s is already using this music %s %s' % (music_clash.groupid, music_clash.composer, music_clash.musicname))
                     raise Exception('This music is already being used at this time. You cannot schedule in this period.')
+
+            #move players in and out of other groups first, so that the clash checks below see where everyone ends up
+            applymoves(session,thisgroup,thisperiod,thisuser,moves)
+            movedaway = [m['userid'] for m in moves if m['to']]
+            if any(p['userid'] in movedaway for p in content['objects']):
+                raise ValidationError('Somebody has been swapped into another group but is still in this one.')
 
             foundfilled = False
             for p in content['objects']:
@@ -567,7 +575,7 @@ def autofillgroup(logonid,groupid):
         maxlevel = draft.getmaxlevel(session,assignments)
         if minlevel == 0 or maxlevel == 0:
             raise ValidationError('Set a minimum and maximum level, or seat at least one player so the level can be worked out.')
-        players = autofill(session,draft,thisperiod,int(content.get('primary_only') or 0),assignments)
+        players = autofill(session,draft,thisperiod,int(content.get('primary_only') or 0),assignments,[m['userid'] for m in content.get('moves') or []])
         return jsonify(message = 'none', minlevel = minlevel, maxlevel = maxlevel,
                         players = [{'userid': p.userid, 'instrumentname': p.instrumentname} for p in players])
     except Exception as ex:
@@ -1528,7 +1536,7 @@ def periodpage(logonid,periodid):
                 group.iseveryone == 1, 
                 group.periodid == periodid
             ).all()
-        #start with the players that are playing in groups in the period
+        #start with the players that are in groups in the period, whether or not the group is confirmed
         players = session.query(
                 user.userid, 
                 user.firstname, 
@@ -1540,7 +1548,8 @@ def periodpage(logonid,periodid):
                 group.groupname,
                 groupassignment.instrumentname, 
                 location.locationname, 
-                groupassignment.groupid
+                groupassignment.groupid,
+                group.status
             ).join(groupassignment, user.userid == groupassignment.userid
             ).join(group
             ).join(period
@@ -1549,16 +1558,28 @@ def periodpage(logonid,periodid):
                 user.arrival <= thisperiod.starttime, 
                 user.departure >= thisperiod.endtime, 
                 group.periodid == thisperiod.periodid, 
-                group.status == 'Confirmed', 
                 group.groupname != 'absent'
             ).order_by(
                 group.groupid,
                 groupassignment.instrumentname
             ).all()
+        #groups that don't have any players yet still need to be shown
+        emptygroups = session.query(
+                group.groupid,
+                group.groupname,
+                group.status,
+                location.locationname
+            ).outerjoin(location
+            ).filter(
+                group.periodid == thisperiod.periodid,
+                func.coalesce(group.groupname, '') != 'absent',
+                func.coalesce(group.iseveryone, 0) != 1,
+                ~session.query(groupassignment).filter(groupassignment.groupid == group.groupid).exists()
+            ).order_by(group.groupid).all()
         #grab just the userids of those players to be used in the next query
         players_in_groups_query = session.query(user.userid).\
             join(groupassignment).join(group).join(period).\
-            filter(user.isactive == 1, user.arrival <= thisperiod.starttime, user.departure >= thisperiod.starttime, group.periodid == thisperiod.periodid, group.status == 'Confirmed')
+            filter(user.isactive == 1, user.arrival <= thisperiod.starttime, user.departure >= thisperiod.starttime, group.periodid == thisperiod.periodid)
         #find all other players to be displayed to the user
         unallocatedplayers = session.query(user.userid, user.firstname, user.lastname, user.dietaryrequirements, user.agecategory,instrument.instrumentname).join(instrument).filter(~user.userid.in_(players_in_groups_query), user.isactive == 1, user.arrival <= thisperiod.starttime, user.departure >= thisperiod.starttime, instrument.isprimary == 1, instrument.isactive == 1).all()
         unallocatedplayers_query = session.query(user.userid).join(instrument).filter(~user.userid.in_(players_in_groups_query), user.isactive == 1, user.arrival <= thisperiod.starttime, user.departure >= thisperiod.starttime, instrument.isprimary == 1, instrument.isactive == 1)
@@ -1570,6 +1591,7 @@ def periodpage(logonid,periodid):
         
         return render_template('periodpage.html', \
                                 players=players, \
+                                emptygroups=emptygroups, \
                                 unallocatedplayers=unallocatedplayers, \
                                 publicevents=publicevents, \
                                 nonplayers=nonplayers, \

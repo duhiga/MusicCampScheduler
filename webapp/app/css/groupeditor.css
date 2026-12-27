@@ -1,7 +1,7 @@
 /* Group editor. Everything is prefixed with ge- so it can't affect other pages */
 .ge {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 320px;
+    grid-template-columns: minmax(0, 1fr) 380px;
     gap: 20px;
     padding: 12px 20px 20px;
     max-width: 1400px;
@@ -168,6 +168,62 @@
 .ge-player small {display: block; color: #666; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}
 .ge-player.ge-seated {color: #777;}
 .ge-player.ge-remove {color: #b00000;}
+.ge-elsewhere {cursor: default; padding-right: 8px; gap: 8px;}
+.ge-elsewhere[data-drag] {cursor: grab;}
+.ge-elsewhere .ge-player-text, .ge-elsewhere .ge-player-text small {color: #757575;}
+.ge-elsewhere .ge-player-text .ge-name {display: block;}
+.ge-elsewhere .ge-badge {background: #999;}
+.ge-tag {
+    flex: none;
+    max-width: 120px;
+    padding: 4px 8px;
+    border: 1px solid #ccc;
+    border-radius: 12px;
+    background: #eee;
+    color: #555;
+    font: inherit;
+    font-size: 12px;
+    white-space: nowrap;
+}
+button.ge-tag {cursor: pointer;}
+button.ge-tag:hover {border-color: #555; color: #000;}
+.ge-tag .ge-name {display: block;}
+.ge-swap {background: #fff; border-color: #333; color: #000;}
+.ge-elsewhere[data-drag] .ge-swap {cursor: grab;}
+.ge-swapped {color: #1a5fb4; flex: none; font-size: 13px;}
+.ge-info-title {display: block; font-size: 17px; overflow-wrap: anywhere;}
+.ge-info-meta {color: #555;}
+.ge-hint-box dl, .ge-dialog dl {display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 10px 0 0;}
+.ge-hint-box dt, .ge-dialog dt {color: #555;}
+.ge-hint-box dd, .ge-dialog dd {margin: 0;}
+.ge-hint-box {
+    position: fixed;
+    z-index: 70;
+    width: max-content;
+    max-width: min(340px, calc(100vw - 16px));
+    max-height: calc(100vh - 16px);
+    overflow: hidden;
+    padding: 12px 14px;
+    border: 1px solid #999;
+    border-radius: 8px;
+    background: #fff;
+    box-shadow: 0 6px 20px rgba(0,0,0,.25);
+    font-size: 14px;
+    pointer-events: none;
+}
+.ge-dialog {
+    width: min(420px, calc(100vw - 24px));
+    max-height: 80vh;
+    padding: 16px;
+    border: 0;
+    border-radius: 12px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.ge-dialog::backdrop {background: rgba(0,0,0,.5);}
+.ge-dialog-close {float: right; margin: -8px -8px 0 8px;}
+.ge-dialog .ge-primary {width: 100%; min-height: 44px; margin-top: 16px; white-space: normal;}
+.ge-dialog-list .ge-player {padding-left: 4px; padding-right: 4px;}
 .ge-pool-none {padding: 20px 12px; color: #555;}
 .ge-pool-remove {
     display: none;
@@ -205,6 +261,7 @@ body.ge-dragging .ge * {cursor: grabbing;}
 body.ge-dragging .ge-section:not(.ge-can-drop) {opacity: .35;}
 body.ge-dragging-seat .ge-pool-remove {display: flex;}
 .ge-section.ge-over {background: #e8f0fe;}
+.ge-chair.ge-can-swap {outline: 2px dashed #1a73e8; outline-offset: 1px;}
 .ge-chair.ge-over {outline: 3px solid #1a73e8;}
 .ge-drag-source {opacity: .4;}
 
@@ -240,6 +297,8 @@ body.ge-dragging-seat .ge-pool-remove {display: flex;}
         transition: transform .2s, visibility .2s;
     }
     .ge-pool-close {display: block;}
+    .ge-tag {min-height: 40px; border-radius: 20px; padding: 4px 10px;}
+    span.ge-tag {line-height: 30px;}
     .ge-pool-open .ge-pool {visibility: visible; transform: none;}
     .ge-pool-open .ge-scrim {display: block; position: fixed; inset: 0; z-index: 49; background: rgba(0,0,0,.5);}
     body.ge-dragging-seat .ge-pool-remove {display: none;}
@@ -260,6 +319,7 @@ body.ge-dragging-seat .ge-pool-remove {display: flex;}
     .ge-bar .ge-btn {min-height: 44px; flex: 1 1 auto; padding: 6px 10px;}
     .ge-bar #undo {flex: 0 0 44px;}
     #toast {bottom: 104px;}
+    .ge-tag {max-width: 105px;}
 }
 @media (prefers-reduced-motion: reduce) {
     .ge-pool, .ge-progress span {transition: none;}

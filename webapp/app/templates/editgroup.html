@@ -109,10 +109,10 @@
     </div>
 
     <div class="ge-scrim" data-action="close-pool"></div>
-    <aside class="ge-pool" id="pool" data-pool aria-label="Available players">
+    <aside class="ge-pool" id="pool" data-pool aria-label="Players">
         <div class="ge-pool-head">
             <div class="ge-pool-title">
-                <b id="pool_title">Available players</b>
+                <b id="pool_title">Players</b>
                 <button type="button" class="ge-icon ge-pool-close" data-action="close-pool" aria-label="Close"><i class="fa fa-times"></i></button>
             </div>
             <div class="ge-pool-filters">
@@ -123,6 +123,11 @@
         <div class="ge-pool-list" id="pool_list"></div>
         <div class="ge-pool-remove">Drop here to remove from the group</div>
     </aside>
+    <div class="ge-hint-box" id="group_hint" role="tooltip" hidden></div>
+    <dialog class="ge-dialog" id="ge_dialog" aria-label="Other group">
+        <button type="button" class="ge-icon ge-dialog-close" data-action="close-dialog" aria-label="Close"><i class="fa fa-times"></i></button>
+        <div id="ge_dialog_body"></div>
+    </dialog>
 </div>
 {% endblock %}
 {% block footer %}

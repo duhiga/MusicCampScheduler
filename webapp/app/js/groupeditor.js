@@ -9,9 +9,12 @@
     var fields = Array.prototype.slice.call(document.querySelectorAll('[data-field]'));
 
     //fields: the value of every input. seats: for each instrument, an array of chairs holding a userid or null
-    var state = {fields: {}, seats: {}};
+    //moves: where swaps have put people compared to what's saved in other groups. Holds their new place in another group
+    //({groupid, instrumentname}), or null for someone who has been taken out of one
+    var state = {fields: {}, seats: {}, moves: {}};
     var people = {};            //everyone we know about, by userid
-    var available = {};         //userids of the people who are free in the selected period
+    var available = {};         //userids of the people who are at camp in the selected period
+    var elsewhere = {};         //the saved place in another group for everyone who has one: {groupid, instrumentname}
     var added = {};             //userids seated by the last autofill, to highlight them
     var undostack = [];
     var baseline = '';          //the last saved version of the state
@@ -82,6 +85,48 @@
         return t;
     }
 
+    //a person's place in another group during this period, taking unsaved swaps into account
+    function placeof(userid) {
+        return Object.prototype.hasOwnProperty.call(state.moves, userid) ? state.moves[userid] : elsewhere[userid] || null;
+    }
+
+    function groupof(userid) {
+        var place = placeof(userid);
+        return place ? EDITOR.options.groups[place.groupid] || null : null;
+    }
+
+    function isfree(userid) { return !!available[userid] && !placeof(userid); }
+
+    function groupname(g) { return g.absent ? 'Absent' : g.name; }
+
+    //the players in another group, taking unsaved swaps into account
+    function roster(g) {
+        var players = g.players.filter(function (p) {
+            var place = placeof(p.userid);
+            return place && place.groupid === g.groupid;
+        });
+        Object.keys(state.moves).forEach(function (u) {
+            var place = state.moves[u];
+            if (place && place.groupid === g.groupid) { players.push({userid: u, name: people[u].name, instrumentname: place.instrumentname, swapped: true}); }
+        });
+        return players;
+    }
+
+    //the names of the other groups that will change when this one is saved
+    function changedgroups() {
+        var ids = {};
+        Object.keys(state.moves).forEach(function (u) {
+            [state.moves[u], elsewhere[u]].forEach(function (place) { if (place) { ids[place.groupid] = true; } });
+        });
+        return Object.keys(ids).map(function (id) { return EDITOR.options.groups[id] ? groupname(EDITOR.options.groups[id]) : 'another group'; });
+    }
+
+    //can someone in another group trade places with someone in this one? Both have to play the other's instrument
+    function canswap(outsider, insider) {
+        var place = placeof(outsider), g = groupof(outsider), seat = findseat(insider);
+        return !!(place && g && !g.absent && seat && !findseat(outsider) && isfree(insider) && plays(outsider, seat.instrument) && plays(insider, place.instrumentname));
+    }
+
     function plays(userid, instrument) { return !!(people[userid] && people[userid].plays[instrument]); }
 
     //someone already sitting in a chair can always stay on that instrument, even if it's since been switched off for them
@@ -102,7 +147,8 @@
         instruments.forEach(function (i) {
             seats[i] = state.seats[i].map(function (u) { return u || ''; }).sort();
         });
-        return JSON.stringify([state.fields, seats]);
+        var moves = Object.keys(state.moves).sort().map(function (u) { return [u, state.moves[u]]; });
+        return JSON.stringify([state.fields, seats, moves]);
     }
 
     function isdirty() { return serialise() !== baseline; }
@@ -138,6 +184,7 @@
     function undo() {
         if (!undostack.length || busy) { return; }
         state = JSON.parse(undostack.pop());
+        $id('toast').className = '';
         added = {};
         active = null;
         fields.forEach(function (f) { setselect(f, state.fields[f.id]); });
@@ -191,6 +238,26 @@
         if (displaced) { delete added[displaced]; }
     }
 
+    function setplace(userid, place) {
+        var saved = elsewhere[userid] || null;
+        if (JSON.stringify(saved) === JSON.stringify(place)) { delete state.moves[userid]; }
+        else { state.moves[userid] = place; }
+    }
+
+    //trade a player in another group for one in this group
+    function swap(outsider, insider) {
+        if (!canswap(outsider, insider)) { return false; }
+        var place = placeof(outsider), g = groupof(outsider), chair = findseat(insider);
+        change(function () {
+            setplace(outsider, null);
+            setplace(insider, {groupid: place.groupid, instrumentname: place.instrumentname});
+            state.seats[chair.instrument][chair.index] = outsider;
+            delete added[insider];
+        });
+        notify(people[outsider].name + ' joins this group. ' + people[insider].name + ' takes their place in ' + groupname(g) + ' on ' + place.instrumentname + '. Not saved yet.', 'success');
+        return true;
+    }
+
     function applyinstrumentation(counts) {
         instruments.forEach(function (i) { setchairs(i, counts[i] || 0); });
     }
@@ -224,12 +291,16 @@
                             'aria-label': 'Choose a player for ' + i}, [icon('plus'), el('span', {'class': 'ge-name', text: 'Choose player'})])
                     ]);
                 }
-                var p = people[userid], away = !available[userid];
+                var p = people[userid], away = !isfree(userid), other = groupof(userid);
+                var swapped = state.moves[userid] === null && elsewhere[userid] ? EDITOR.options.groups[elsewhere[userid].groupid] : null;
                 return el('div', {'class': 'ge-chair' + (isactive ? ' ge-active' : '') + (away ? ' ge-unavailable' : added[userid] ? ' ge-new' : ''),
-                    'data-chair': index, 'data-drag': userid, title: p.name + (away ? ' is not available in this period' : '')}, [
+                    'data-chair': index, 'data-drag': userid, 'data-seated': userid,
+                    title: p.name + (away ? ' is not available in this period' : swapped ? ', swapped from ' + groupname(swapped) : '')}, [
                     el('button', {type: 'button', 'class': 'ge-chair-main', 'data-action': 'pick', 'data-key': i + index,
                         'aria-label': p.name + ', ' + i + (away ? ', not available in this period' : '') + '. Change player'}, [
-                        badge(userid, i), el('span', {'class': 'ge-name', text: p.name}), away ? el('span', {'class': 'ge-warn', text: 'Busy'}) : null]),
+                        badge(userid, i), el('span', {'class': 'ge-name', text: p.name}), 
+                        away ? el('span', {'class': 'ge-warn', 'data-group': other ? other.groupid : null, text: 'Busy'}) : null,
+                        swapped ? el('span', {'class': 'ge-swapped'}, [icon('exchange-alt')]) : null]),
                     el('button', {type: 'button', 'class': 'ge-icon', 'data-action': 'remove', 'data-user': userid, 'aria-label': 'Remove ' + p.name}, [icon('times')])
                 ]);
             });
@@ -259,7 +330,7 @@
         var search = $id('pool_search').value.trim().toLowerCase();
         var current = active ? state.seats[active.instrument][active.index] : null;
         list.textContent = '';
-        $id('pool_title').textContent = active ? (current ? 'Replace ' + people[current].name : 'Choose ' + active.instrument) : 'Available players';
+        $id('pool_title').textContent = active ? (current ? 'Replace ' + people[current].name : 'Choose ' + active.instrument) : 'Players';
 
         if (current) {
             list.appendChild(el('button', {type: 'button', 'class': 'ge-player ge-remove', 'data-action': 'remove', 'data-user': current}, [
@@ -270,20 +341,35 @@
             return u !== current && (!instrument || plays(u, instrument)) && people[u].name.toLowerCase().indexOf(search) !== -1;
         }).map(function (u) {
             var p = people[u];
-            return {userid: u, person: p, play: p.plays[instrument || p.main], seat: findseat(u)};
+            var place = placeof(u);
+            return {userid: u, person: p, play: p.plays[instrument || p.main], seat: findseat(u), place: place, order: findseat(u) ? 1 : place ? 2 : 0};
         });
-        //people who are free come first, then those who have played this music least, then main instruments, then by level
+        //people who are free come first, then this group, then other groups. Within those, people who have played this music least, then main instruments, then by level
         rows.sort(function (a, b) {
-            return (a.seat ? 1 : 0) - (b.seat ? 1 : 0) ||
+            return a.order - b.order ||
                 (instrument ? a.person.musiccount - b.person.musiccount || b.play.isprimary - a.play.isprimary || b.play.level - a.play.level : 0) ||
                 a.person.name.localeCompare(b.person.name);
         });
         rows.forEach(function (row) {
-            var p = row.person, note = [];
-            if (row.seat) { note.push('In this group on ' + row.seat.instrument); }
+            var p = row.person, note = [], other = row.place ? groupof(row.userid) : null;
+            if (row.place && !row.seat) { note.push(other && other.absent ? 'Away this period' : 'Playing ' + row.place.instrumentname + ' there'); }
+            else if (row.seat) { note.push('In this group on ' + row.seat.instrument); }
             else if (instrument) { note.push(row.play.isprimary ? 'Main instrument' : 'Mainly ' + p.main); }
             else { note.push(Object.keys(p.plays).join(', ')); }
             if (p.musiccount) { note.push('played this music ' + plural(p.musiccount, 'time')); }
+            if (row.place && !row.seat) {
+                list.appendChild(el('div', {'class': 'ge-player ge-elsewhere', 'data-user': row.userid, 'data-action': other && !other.absent ? 'swap' : null,
+                    'data-drag': other && !other.absent ? row.userid : null}, [
+                    badge(row.userid, instrument || p.main),
+                    el('span', {'class': 'ge-player-text'}, [el('span', {'class': 'ge-name', text: p.name}), el('small', {text: note.join(' \u00b7 ')})]),
+                    other && !other.absent ? el('button', {type: 'button', 'class': 'ge-tag', 'data-action': 'group', 'data-group': other.groupid, 'data-user': row.userid,
+                        'data-key': 'group' + row.userid, 'aria-label': 'About ' + other.name}, [el('span', {'class': 'ge-name', text: other.name})])
+                        : el('span', {'class': 'ge-tag', text: other ? 'Absent' : 'Busy'}),
+                    other && !other.absent ? el('button', {type: 'button', 'class': 'ge-tag ge-swap', 'data-action': 'swap', 'data-user': row.userid,
+                        'data-key': 'swap' + row.userid, title: 'Drag onto a player in this group to swap them', 'aria-label': 'Swap ' + p.name + ' into this group'}, [icon('exchange-alt'), el('span', {text: ' Swap'})]) : null
+                ]));
+                return;
+            }
             list.appendChild(el('button', {type: 'button', 'class': 'ge-player' + (row.seat ? ' ge-seated' : ''), 'data-action': 'choose',
                 'data-user': row.userid, 'data-key': 'pool' + row.userid, 'data-drag': row.userid}, [
                 badge(row.userid, instrument || p.main),
@@ -291,7 +377,7 @@
             ]));
         });
         if (!rows.length) {
-            list.appendChild(el('div', {'class': 'ge-pool-none', text: search ? 'No matching players.' : 'Nobody is free' + (instrument ? ' to play ' + instrument : '') + ' in this period.'}));
+            list.appendChild(el('div', {'class': 'ge-pool-none', text: search ? 'No matching players.' : 'Nobody at camp' + (instrument ? ' plays ' + instrument : '') + ' in this period.'}));
         }
     }
 
@@ -301,8 +387,9 @@
     }
 
     function renderinfo() {
-        var t = totals(), empty = t.chairs - t.filled, dirty = isdirty();
-        $id('status_text').textContent = (t.chairs ? t.filled + ' of ' + t.chairs + ' chairs filled' : 'No chairs yet') + (dirty ? ' \u00b7 not saved' : '');
+        var t = totals(), empty = t.chairs - t.filled, dirty = isdirty(), others = changedgroups();
+        $id('status_text').textContent = (t.chairs ? t.filled + ' of ' + t.chairs + ' chairs filled' : 'No chairs yet') + (dirty ? ' \u00b7 not saved' : '') +
+            (others.length ? ' \u00b7 saving also changes ' + others.join(', ') : '');
         $id('progress_bar').style.width = (t.chairs ? 100 * t.filled / t.chairs : 0) + '%';
         $id('undo').disabled = busy || !undostack.length;
         $id('autofill').disabled = busy || !empty;
@@ -352,8 +439,10 @@
     function useoptions(options) {
         EDITOR.options = options;
         available = {};
+        elsewhere = {};
         options.players.forEach(function (p) {
             available[p.userid] = true;
+            if (p.elsewhere) { elsewhere[p.userid] = p.elsewhere; }
             person(p).musiccount = p.musiccount;
         });
 
@@ -379,9 +468,9 @@
     function currentkey() { return state.fields.periodid + '/' + state.fields.musicid; }
 
     //when the period or music changes, find out who and what is available without losing the user's changes
-    function refreshoptions() {
+    function refreshoptions(force) {
         var key = currentkey(), number = ++optionsrequest;
-        if (key === optionskey) { return; }
+        if (key === optionskey && !force) { return; }
         request('GET', EDITOR.baseurl + 'editoroptions/?periodid=' + encodeURIComponent(state.fields.periodid) + '&musicid=' + encodeURIComponent(state.fields.musicid)).then(function (data) {
             if (number !== optionsrequest) { return; }
             if (data.message !== 'none') { throw new Error(data.message); }
@@ -389,7 +478,7 @@
             useoptions(data.options);
             render();
             var clashes = 0;
-            eachseat(function (i, index, u) { if (u && !available[u]) { clashes++; } });
+            eachseat(function (i, index, u) { if (u && !isfree(u)) { clashes++; } });
             if (clashes) { notify(plural(clashes, 'player') + (clashes === 1 ? ' is' : ' are') + ' not available in this period. Replace or remove them before saving.', 'error'); }
         }).catch(function (error) {
             if (number === optionsrequest) { notify('Could not check who is available in this period. ' + error.message, 'error'); }
@@ -403,6 +492,7 @@
         Object.keys(state.fields).forEach(function (key) { body[key] = state.fields[key]; });
         instruments.forEach(function (i) { body[i] = state.seats[i].length; });
         eachseat(function (i, index, u) { if (u) { body.objects.push({userid: u, instrumentname: i}); } });
+        body.moves = Object.keys(state.moves).map(function (u) { return {userid: u, from: elsewhere[u] || null, to: state.moves[u]}; });
         return body;
     }
 
@@ -442,7 +532,7 @@
                 data.players.forEach(function (p) {
                     //the user may have kept editing while we waited, so only fill chairs that are still empty
                     var index = state.seats[p.instrumentname].indexOf(null);
-                    if (index === -1 || findseat(p.userid) || !people[p.userid]) { return; }
+                    if (index === -1 || findseat(p.userid) || !people[p.userid] || !isfree(p.userid)) { return; }
                     state.seats[p.instrumentname][index] = p.userid;
                     added[p.userid] = true;
                     count++;
@@ -465,12 +555,21 @@
     function save(submittype) {
         if (busy || !checkfield('groupname', 'Give the group a name before saving.') || !checkfield('periodid', 'Choose a period before saving.')) { return; }
         if (state.fields.status === 'Confirmed' && !checkfield('locationid', 'A confirmed group needs a location.')) { return; }
-        var body = buildrequest(), saved = serialise();
+        var body = buildrequest(), others = changedgroups();
         body.submittype = submittype;
         setbusy(true);
         request('POST', EDITOR.baseurl + 'edit/', body).then(function (data) {
             if (!data.saved) { throw new Error(data.message); }
-            baseline = saved;
+            if (others.length) {
+                //the swaps are now part of the other groups, so start again from there. Earlier changes can't be undone past this point
+                Object.keys(state.moves).forEach(function (u) {
+                    if (state.moves[u]) { elsewhere[u] = state.moves[u]; }
+                    else { delete elsewhere[u]; }
+                });
+                state.moves = {};
+                undostack = [];
+            }
+            baseline = serialise();
             if (data.message !== 'none') {
                 //saved, but the server had to change something
                 if (EDITOR.isnew) { alert(data.message); go(data.url); return; }
@@ -481,11 +580,12 @@
                 notify(data.message, 'error');
             }
             else if (data.url !== 'none') { go(data.url); return; }
-            else { notify('Changes saved.', 'success'); }
+            else { notify('Changes saved' + (others.length ? ', including ' + others.join(' and ') : '') + '.', 'success'); }
             added = {};
             if ($id('version')) { $id('version').textContent = data.version; }
             busy = false;
             render();
+            if (others.length) { refreshoptions(true); }
         }).catch(function (error) {
             notify('Not saved. ' + error.message, 'error');
             setbusy(false);
@@ -542,7 +642,87 @@
         render();
     }
 
+    //---------- other groups: details and swapping ----------
+
+    function groupdetails(g) {
+        var players = roster(g);
+        var parts = [el('b', {'class': 'ge-info-title', text: groupname(g)}),
+            el('div', {text: g.music || 'No music chosen'}),
+            el('div', {'class': 'ge-info-meta', text: [g.location && g.location !== 'None' ? g.location : '', g.status].filter(Boolean).join(' \u00b7 ')})];
+        var list = el('dl');
+        instruments.forEach(function (i) {
+            var names = players.filter(function (p) { return p.instrumentname === i; }).map(function (p) { return p.name + (p.swapped ? ' (swapped in)' : ''); });
+            if (names.length) { list.appendChild(el('dt', {text: i})); list.appendChild(el('dd', {text: names.join(', ')})); }
+        });
+        parts.push(players.length ? list : el('div', {text: 'No players yet'}));
+        return parts;
+    }
+
+    //with a mouse or keyboard, the details appear beside the group's name
+    var hint = $id('group_hint');
+    function showhint(target) {
+        var g = EDITOR.options.groups[target.getAttribute('data-group')];
+        if (!g || drag) { return; }
+        hint.textContent = '';
+        groupdetails(g).forEach(function (n) { hint.appendChild(n); });
+        hint.hidden = false;
+        var box = target.getBoundingClientRect();
+        var top = box.bottom + 6 + hint.offsetHeight > window.innerHeight - 8 ? box.top - hint.offsetHeight - 6 : box.bottom + 6;
+        hint.style.top = Math.max(8, top) + 'px';
+        hint.style.left = Math.max(8, Math.min(box.left, window.innerWidth - hint.offsetWidth - 8)) + 'px';
+    }
+    function hidehint() { hint.hidden = true; }
+
+    var dialog = $id('ge_dialog');
+    function opendialog(children) {
+        hidehint();
+        var body = $id('ge_dialog_body');
+        body.textContent = '';
+        children.forEach(function (n) { if (n) { body.appendChild(n); } });
+        if (!dialog.open) { dialog.showModal(); }
+    }
+
+    function swapbutton(userid) {
+        return el('button', {type: 'button', 'class': 'ge-btn ge-primary', 'data-action': 'swap', 'data-user': userid}, [icon('exchange-alt'), el('span', {text: ' Swap ' + people[userid].name + ' into this group'})]);
+    }
+
+    //swap with the chair being filled if there is one, and otherwise ask who to swap with
+    function startswap(outsider) {
+        var target = active ? state.seats[active.instrument][active.index] : null;
+        if (target && canswap(outsider, target)) { finishswap(outsider, target); return; }
+        var place = placeof(outsider), choices = [];
+        eachseat(function (i, index, u) { if (u && canswap(outsider, u)) { choices.push({userid: u, instrument: i}); } });
+        opendialog([
+            el('b', {'class': 'ge-info-title', text: 'Swap ' + people[outsider].name + ' with'}),
+            el('p', {text: choices.length ? 'They will take ' + people[outsider].name + '\'s place in ' + groupname(groupof(outsider)) + ' on ' + place.instrumentname + '.'
+                : whynoswap(outsider)}),
+            el('div', {'class': 'ge-dialog-list'}, choices.map(function (c) {
+                return el('button', {type: 'button', 'class': 'ge-player', 'data-action': 'swap-with', 'data-user': outsider, 'data-with': c.userid}, [
+                    badge(c.userid, c.instrument), el('span', {'class': 'ge-player-text'}, [el('span', {text: people[c.userid].name}), el('small', {text: c.instrument})])]);
+            }))
+        ]);
+    }
+
+    function whynoswap(outsider) {
+        return 'Nobody in this group can trade places with ' + people[outsider].name + '. It has to be someone who plays ' + placeof(outsider).instrumentname +
+            ', and whose instrument here ' + people[outsider].name + ' can play.';
+    }
+
+    function finishswap(outsider, insider) {
+        if (dialog.open) { dialog.close(); }
+        active = null;
+        root.classList.remove('ge-pool-open');
+        swap(outsider, insider);
+    }
+
     var actions = {
+        group: function (button) {
+            var userid = button.getAttribute('data-user');
+            opendialog(groupdetails(EDITOR.options.groups[button.getAttribute('data-group')]).concat(swapbutton(userid)));
+        },
+        swap: function (button) { startswap(button.getAttribute('data-user')); },
+        'swap-with': function (button) { finishswap(button.getAttribute('data-user'), button.getAttribute('data-with')); },
+        'close-dialog': function () { dialog.close(); },
         undo: undo,
         autofill: autofill,
         save: function () { save('save'); },
@@ -586,7 +766,9 @@
 
     function startdrag() {
         var seat = findseat(drag.userid);
+        hidehint();
         drag.started = true;
+        drag.swap = !drag.fromseat && !!placeof(drag.userid);
         drag.ghost = el('div', {'class': 'ge-ghost'}, [
             badge(drag.userid, drag.fromseat ? seat.instrument : $id('pool_instrument').value || people[drag.userid].main),
             el('span', {'class': 'ge-name', text: people[drag.userid].name})]);
@@ -595,7 +777,14 @@
         if (drag.fromseat) { document.body.classList.add('ge-dragging-seat'); }
         drag.source.classList.add('ge-drag-source');
         Array.prototype.forEach.call(document.querySelectorAll('[data-section]'), function (section) {
-            section.classList.toggle('ge-can-drop', canplay(drag.userid, section.getAttribute('data-section')));
+            var chairs = section.querySelectorAll('[data-seated]'), possible = false;
+            //someone in another group can only be dropped on a player they can trade places with
+            Array.prototype.forEach.call(chairs, function (chair) {
+                var can = drag.swap && canswap(drag.userid, chair.getAttribute('data-seated'));
+                chair.classList.toggle('ge-can-swap', can);
+                possible = possible || can;
+            });
+            section.classList.toggle('ge-can-drop', drag.swap ? possible : canplay(drag.userid, section.getAttribute('data-section')));
         });
         if (drag.touch && navigator.vibrate) { navigator.vibrate(15); }
         movedrag();
@@ -610,6 +799,15 @@
         if (!under) { return; }
         if (drag.fromseat && under.closest('[data-pool]')) { drag.target = {pool: true}; return; }
         var section = under.closest('[data-section]');
+        if (drag.swap) {
+            var person = under.closest('.ge-can-swap');
+            drag.overboard = !!under.closest('#board');
+            if (person) {
+                drag.target = {swap: person.getAttribute('data-seated')};
+                person.classList.add('ge-over');
+            }
+            return;
+        }
         if (!section || !section.classList.contains('ge-can-drop')) { return; }
         var instrument = section.getAttribute('data-section'), chair = under.closest('[data-chair]'), from = findseat(drag.userid);
         if (from && from.instrument === instrument) { return; }
@@ -638,6 +836,16 @@
         suppressclick = true;
         setTimeout(function () { suppressclick = false; }, 50);
         active = null;
+        if (finished.swap) {
+            render();
+            if (drop && finished.target) { swap(finished.userid, finished.target.swap); }
+            else if (drop && finished.overboard) {
+                var possible = false;
+                eachseat(function (i, index, u) { possible = possible || (u && canswap(finished.userid, u)); });
+                notify(possible ? 'Drop ' + people[finished.userid].name + ' on one of the outlined players to swap them.' : whynoswap(finished.userid));
+            }
+            return;
+        }
         change(function () {
             if (!drop || !finished.target) { return; }
             if (finished.target.pool) { unseat(finished.userid); }
@@ -681,12 +889,27 @@
 
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') {
+            if (dialog.open) { return; }
+            hidehint();
             if (drag) { enddrag(false); }
             else if (active || root.classList.contains('ge-pool-open')) { closepool(); }
         }
         var typing = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
         if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); undo(); }
     });
+
+    //hovering only makes sense with a mouse. On a touch screen, tapping the group's name opens the same details in a dialog
+    document.addEventListener('pointerover', function (e) {
+        var target = e.pointerType === 'mouse' && e.target.closest('[data-group]');
+        if (target) { showhint(target); }
+        else { hidehint(); }
+    });
+    document.addEventListener('focusin', function (e) {
+        if (e.target.hasAttribute('data-group') && e.target.matches(':focus-visible')) { showhint(e.target); }
+        else { hidehint(); }
+    });
+    document.addEventListener('scroll', hidehint, true);
+    dialog.addEventListener('click', function (e) { if (e.target === dialog) { dialog.close(); } });
 
     fields.forEach(function (field) {
         //let the user go straight from typing to pressing save
@@ -695,6 +918,8 @@
             field.classList.remove('ge-invalid');
             change(function () {
                 state.fields[field.id] = field.value;
+                //swaps are with groups in the old period, so they no longer apply
+                if (field.id === 'periodid') { state.moves = {}; }
                 if (field.id === 'musicid' && field.value) { setfield('musicwritein', ''); }
             //this often runs because the user pressed a button on the board while typing. Redrawing the board now would
             //replace that button halfway through the press and lose the click

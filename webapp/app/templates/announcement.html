@@ -21,8 +21,8 @@
 {% block content %}
 <div class="w3-row">
     <div class="w3-container">
-        <h2>Accouncement Editor</h2>
-        <p>This page is used to edit the announcement that shows up on all user dashboards. You can write HTML if you like, but all return characters are echoed to user pages (there is no need to write any "br" tags).</p>
+        <h2>Announcement Editor</h2>
+        <p>This page is used to edit the announcement that shows up on all user dashboards. It is treated as HTML, so you can use new lines to lay out your code without them appearing on user pages. To start a new line in the announcement itself, use a "br" or "p" tag.</p>
         <p><textarea class="form-attribute form-validate w3-input w3-border" id="content" rows="7">{{ currentannouncement.content }}</textarea></p>
     </div>
 </div>

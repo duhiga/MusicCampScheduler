@@ -6,12 +6,46 @@
 
         $(function () {
             $(".tablesorter").tablesorter({
+                headers: {
+                    0: {
+                        sorter: false,
+                    },
+                },
             });
         });
     });
 
+    //what the "Confirm Group" and "Unconfirm Group" buttons send to the server
+    function buildrequest() {
+        return {
+            groupids: $('.select_group:checked').map(function () { return $(this).val(); }).get()
+        };
+    }
+
+    //the header checkbox follows the groups that the search is showing. The number on the buttons is every selected group, including any that the search is hiding
+    function updateselection() {
+        var shown = $('.searchable:visible .select_group');
+        var checked = shown.filter(':checked').length;
+        $('#select_all').prop({
+            disabled: shown.length == 0,
+            checked: shown.length > 0 && checked == shown.length,
+            indeterminate: checked > 0 && checked < shown.length
+        });
+        var total = $('.select_group:checked').length;
+        $('.selected_count').text(total > 0 ? ' (' + total + ')' : '');
+    }
+
     $(document).ready(function () {
-        $(document).on("keyup keydown keypress", '#search', function () {
+        updateselection();
+        $('#select_all').change(function () {
+            $('.searchable:visible .select_group').prop('checked', $(this).prop('checked'));
+            updateselection();
+        });
+        $('.select_group').change(updateselection);
+    });
+
+    $(document).ready(function () {
+        $(document).on("input keyup keydown keypress", '#search', function () {
             $('.searchable').each(function () {
                 var words = $('#search').val().toUpperCase().split(" ");
                 for (var i = 0; i < words.length; i++) {
@@ -24,6 +58,7 @@
                     }
                 }
             });
+            updateselection();
         });
     });
 
@@ -31,6 +66,11 @@
 {% endblock %}
 {% block breadcrumbs %}
 <li class="w3-hide-small"><a href="#" class="w3-hover-white">Group Scheduler</a></li>
+{% endblock %}
+{% block sidenav %}
+<h4><b>Tools</b></h4>
+<a href="#" class="w3-hover-black submit_button" id="confirm_groups" data-method="POST" data-url="/user/{{ thisuser.logonid }}/groupscheduler/confirm/"><i class="fa fa-check save_icon"></i><i class="fa fa-circle-notch fa-spin spin_icon"></i> Confirm Group<span class="selected_count"></span></a>
+<a href="#" class="w3-hover-black submit_button" id="unconfirm_groups" data-method="POST" data-url="/user/{{ thisuser.logonid }}/groupscheduler/unconfirm/"><i class="fa fa-undo save_icon"></i><i class="fa fa-circle-notch fa-spin spin_icon"></i> Unconfirm Group<span class="selected_count"></span></a>
 {% endblock %}
 {% block content %}
 <div class="w3-row">
@@ -46,6 +86,7 @@
                     <table style="width:100%" class="tablesorter">
                         <thead>
                             <tr>
+                                <th><label><input type="checkbox" id="select_all" autocomplete="off"> <span class="w3-hide-small">Select</span></label></th>
                                 <th><div class="w3-hide-small">Request Time</div><div class="w3-hide-medium w3-hide-large">R.Time</div></th>
                                 <th class="w3-hide-small">Requestor</th>
                                 <th><div class="w3-hide-small">Group Name</div><div class="w3-hide-medium w3-hide-large">Name</div></th>
@@ -57,6 +98,7 @@
                             {% if groups != None %}
                             {% for g in groups %}
                             <tr class="searchable" data-search="{{g.composer}} {{g.musicname}} {{ g.requesttime.strftime('%d %b')}} {{g.groupname}} {{ g.firstname }} {{ g.lastname }} {% if g.starttime and g.starttime < now and g.status == 'Confirmed' %}Complete{% else %}{{g.status}}{% endif %} {{g.description}} {% if g.starttime %}{{ g.starttime.strftime('%d %b') }}{% endif %} {{ g.periodname }} {% for i in instrumentlist %}{% if g[i] > 0 %}{{i}} {% endif %}{% endfor %}">
+                                <td style="text-align:center">{% if g.groupid in selectablegroupids %}<input type="checkbox" class="select_group" value="{{ g.groupid }}" aria-label="Select {{ g.groupname }}" autocomplete="off">{% endif %}</td>
                                 <td>
                                     {% if g.requesttime != None %}
                                     {{ g.requesttime.strftime('%d%b %H:%M')}}

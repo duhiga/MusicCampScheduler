@@ -192,7 +192,7 @@ class group(Base):
     def totalinstrumentation(self):
         total = int(self.noinstrument or 0)
         for i in getconfig('Instruments').split(","):
-            total = total + int(getattr(self,i))
+            total = total + int(getattr(self,i) or 0)
         return int(total)
 
     #returns everything about this group that is worth recording in its history, as it is in this session right now
@@ -348,27 +348,32 @@ class group(Base):
         session.delete(self)
         session.flush()
 
-    #checks if the group can be confirmed, and confirms the group
+    #returns whether this group has everything it needs to be confirmed: a name, period, location, and a player in every chair
+    def readytoconfirm(self, playercount):
+        return bool(self.groupname and self.periodid and self.locationid) and self.totalinstrumentation > 0 and self.totalinstrumentation == playercount
+
+    #checks if the group can be confirmed, and confirms the group. Raises a ValidationError without changing anything if it can't be.
+    #Doesn't commit. The group and its period have to be locked first, see lockperiods
     def confirm(self, session):
         log('CONFIRMGROUP: Attempting to confirm group name:%s id:%s' % (self.groupname,self.groupid))
-        if self.locationid is None:
-            raise Exception('Failed to confirm group %s becasue the group is missing a locationid' % self.groupname)
-        elif self.periodid is None:
-            raise Exception('Failed to confirm group %s becasue the group is missing a periodid' % self.groupname)
-        elif self.groupname is None or self.groupname == '':
-            raise Exception('Failed to confirm group becasue the group is missing a groupname')
-        elif session.query(group).filter(group.periodid == self.periodid, group.locationid == self.locationid, group.groupid != self.groupid).first() is not None:
-            raise Exception('Failed to confirm group %s becasue the group location is already in use by another group at this time' % self.groupname)
-        elif self.musicid is not None and session.query(group).filter(group.musicid == self.musicid, group.periodid == self.periodid, group.groupid != self.groupid).first() is not None:
-            raise Exception('Failed to confirm group %s because the group music is already in use by another group at this time' % self.groupname)
+        if not self.readytoconfirm(session.query(groupassignment).filter(groupassignment.groupid == self.groupid).count()):
+            raise ValidationError('It needs a name, a period, a location and a player in every chair.')
+        thisperiod = getperiod(session,self.periodid)
+        others = session.query(group).filter(group.periodid == self.periodid, group.groupid != self.groupid)
+        if others.join(location).filter(group.locationid == self.locationid, location.locationname != 'None').first() is not None:
+            raise ValidationError('Its location is already being used at this time.')
+        if self.musicid is not None and others.filter(group.musicid == self.musicid).first() is not None:
+            raise ValidationError('Its music is already being used at this time.')
+        if self.checkplayerclash(session,thisperiod):
+            raise ValidationError('At least one of its players is in another group at this time.')
+        unavailable = session.query(user).join(groupassignment, groupassignment.userid == user.userid).filter(
+            groupassignment.groupid == self.groupid,
+            or_(user.isactive != 1, user.arrival > thisperiod.starttime, user.departure < thisperiod.endtime)).first()
+        if unavailable is not None:
+            raise ValidationError('%s %s is inactive or not at camp at this time.' % (unavailable.firstname, unavailable.lastname))
+        self.status = 'Confirmed'
+        log('CONFIRMGROUP: Successfully confirmed group name:%s id:%s' % (self.groupname,self.groupid))
 
-        #check if any players are playing in other groups
-        if self.checkplayerclash:
-            raise Exception('Failed to confirm group becasue at least one player is in another group at this time.')
-        else:
-            log('CONFIRMGROUP: Successfully confirmed group name:%s id:%s' % (self.groupname,self.groupid))
-            self.status = 'Confirmed'
-            
     #adds a single player to this group. The object passed in needs to have at least a userid
     def addplayer(self,session,player,instrumentname):
         #check if this user plays this instrument. Anyone can take a place that has no instrument

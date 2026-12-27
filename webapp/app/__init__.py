@@ -1362,6 +1362,9 @@ def groupscheduler(logonid):
                                 ).all()
 
                 debuglog("GROUPSCHEDULER: Found %s queued groups to show the user" % len(groups))
+                #the groups that can be selected: those with everything they need to be confirmed, and those that are already confirmed so that they can be unconfirmed
+                playercounts = dict(session.query(groupassignment.groupid, func.count(groupassignment.groupassignmentid)).group_by(groupassignment.groupid).all())
+                selectablegroupids = [g.groupid for g in session.query(group).filter(group.groupid.in_([g.groupid for g in groups])).all() if g.status == 'Confirmed' or g.readytoconfirm(playercounts.get(g.groupid,0))]
                 @after_this_request
                 def close_session(response):
                     
@@ -1369,6 +1372,7 @@ def groupscheduler(logonid):
                 
                 return render_template('groupscheduler.html', \
                                         groups=groups, \
+                                        selectablegroupids=selectablegroupids, \
                                         thisuser=thisuser, \
                                         now=datetime.datetime.now(), \
                                         campname=getconfig('Name'), favicon=getconfig('Favicon_URL'), instrumentlist=getconfig('Instruments').split(","), supportemailaddress=getconfig('SupportEmailAddress'), \
@@ -2047,6 +2051,47 @@ def finishedit(session, thisuser, listpage, message):
     session.commit()
     flash(message, 'success')
     return jsonify(message = 'none', url = '/user/%s/%s/' % (thisuser.logonid, listpage))
+
+#Used by the group scheduler to confirm or unconfirm all of the selected groups. Groups that already have the right status are skipped.
+#Any that can't be confirmed are left as they are, and the user is told why.
+@app.route('/user/<logonid>/groupscheduler/<any(confirm,unconfirm):command>/', methods=['POST'])
+@adminpage
+def setgroupstatus(session, thisuser, command):
+    confirming = command == 'confirm'
+    groupids = [int(g) for g in request.json.get('groupids') or []]
+    if not groupids:
+        raise ValidationError('Select at least one group to %s.' % command)
+    #lock everything first, so that nothing can change between checking the groups and saving them
+    periodids = [p.periodid for p in session.query(group.periodid).filter(group.groupid.in_(groupids), group.periodid != None).all()]
+    lockperiods(session,*periodids)
+    groups = lockgroups(session,*groupids)
+    changed = 0
+    problems = []
+    if len(groups) < len(set(groupids)):
+        problems.append('Some of the selected groups no longer exist.')
+    for g in groups:
+        if (g.status == 'Confirmed') == confirming:
+            continue
+        try:
+            if confirming and g.periodid is not None and g.periodid not in periodids:
+                raise ValidationError('Someone just moved it to another period. Try again.')
+            before = g.snapshot(session)
+            if confirming:
+                g.confirm(session)
+            else:
+                g.status = 'Queued'
+        except ValidationError as ex:
+            problems.append('%s: %s' % (g.groupname or 'Unnamed group', ex))
+        else:
+            g.version = (g.version or 0) + 1
+            g.addhistory(session,thisuser,before)
+            changed += 1
+    session.commit()
+    message = '%s group%s %sed' % (changed, '' if changed == 1 else 's', command)
+    if problems:
+        return jsonify(message = '%s.\n\nNot %sed:\n%s' % (message, command, '\n'.join(problems)), url = 'refresh')
+    flash(message if changed else 'The selected groups were already %sed' % command, 'success')
+    return jsonify(message = 'none', url = 'refresh')
 
 @app.route('/user/<logonid>/periods/')
 @adminpage

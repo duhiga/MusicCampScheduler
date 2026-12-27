@@ -694,7 +694,7 @@ def dofill(camp, g, passes, only=None, exclude=()):
         draft.minimumlevel = max(camp.rules.lowest_level, draft.getminlevel(camp.session, seated))
         if draft.getmaxlevel(camp.session, seated) < camp.rules.lowest_level:
             raise ToolError('This would need players below level %s. Only a person can put them in a group.' % camp.rules.lowest_level)
-        found = m.autofill(camp.session, draft, p, int(primary), seated, list(exclude))
+        found = m.autofill(camp.session, draft, p, int(primary), seated, list(exclude) + [u for u, i in camp.seats[g.groupid]])
         say('  %s, levels %s to %s: %s' % ('primary instruments' if primary else 'any instrument', draft.getminlevel(camp.session, seated), draft.getmaxlevel(camp.session, seated),
                                           ', '.join('%s %s' % (camp.player(f.userid, f.instrumentname), f.instrumentname) for f in found) or 'nobody found'))
         for f in found:
@@ -727,6 +727,9 @@ def orchestra(camp, args):
     p = camp.findperiod(args.period)
     # orchestras are often set up ahead of time with their music, and only need their players
     existing = [g for g in camp.groupsin(p) if clean(g.groupname) == clean(name)]
+    similar = [g for g in camp.groupsin(p) if clean(name) in clean(g.groupname) and g not in existing]
+    if similar and not existing:
+        raise ToolError('%s looks like the %s for this period. Fill it with "fill %s --pass ..." instead.' % (', '.join('#%s %s' % (g.groupid, g.groupname) for g in similar), name, similar[0].groupid))
     change = Change(camp, existing, [p])
     if {g.groupid for g in camp.groupsin(p) if clean(g.groupname) == clean(name)} != {g.groupid for g in existing}:
         raise ToolError('Someone else just made a %s. Run this again.' % name)
@@ -744,8 +747,10 @@ def orchestra(camp, args):
         g = change.new(groupname=name, periodid=p.periodid, minimumlevel=passes[0][0] or 0, maximumlevel=passes[0][1] or 0, **chairs)
         camp.seats[g.groupid] = []
     if args.location or not g.locationid:
-        default = None if existing else camp.locations.get(template.defaultlocationid)
-        l = camp.findlocation(args.location) if args.location else default
+        l = camp.findlocation(args.location) if args.location else camp.locations.get(camp.findtemplate(args.template, camp.large()).defaultlocationid)
+        if existing and l is not None and not args.location and camp.locationproblems(camp.chairs(g), l, [o for o in camp.groupsin(p) if o is not g]):
+            say('  It has no location, and its usual one, %s, is not available. Choose one with "edit %s --location".' % (l.locationname, g.groupid))
+            l = None
         if l is not None:
             setlocation(camp, g, l)
     dofill(camp, g, passes, exclude=excluded(camp, args))

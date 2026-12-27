@@ -1,3 +1,4 @@
+import traceback
 from .config import *
 
 class AppError(Exception):
@@ -23,4 +24,5 @@ def handle_exception(method, firstname, lastname, e: Exception):
         else:
             log(f"Failed to execute {method} for user {firstname} {lastname} with exception: {str(e)}.")
     else:
-        log("Unhandled exception")
+        trace = ''.join(traceback.format_exception(type(e), e, e.__traceback__))
+        log(f"Unhandled exception: failed to execute {method} for user {firstname} {lastname} with exception: {str(e)}\n{trace}")

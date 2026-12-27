@@ -351,10 +351,10 @@ def editgroup(logonid,groupid,periodid=None):
                 playersPlayingInPeriod = session.query(user.userid).join(groupassignment).join(group).filter(group.groupid != thisgroup.groupid).filter(group.periodid == selectedperiod.periodid)
                 #finds all players who are available to play in this group (they aren't already playing in other groups)
                 playersdump = session.query(user.userid,user.firstname,user.lastname,user.agecategory,instrument.instrumentname,instrument.level,instrument.isprimary).\
-                            join(instrument).filter(~user.userid.in_(playersPlayingInPeriod), user.isactive == 1, user.arrival <= selectedperiod.starttime, user.departure >= selectedperiod.endtime, instrument.isactive == 1)
+                            join(instrument, instrument.userid == user.userid).filter(~user.userid.in_(playersPlayingInPeriod), user.isactive == 1, user.arrival <= selectedperiod.starttime, user.departure >= selectedperiod.endtime, instrument.isactive == 1)
             else:
                 playersdump = session.query(user.userid,user.firstname,user.lastname,user.agecategory,instrument.instrumentname,instrument.level,instrument.isprimary).\
-                            join(instrument).filter(user.isactive == 1, instrument.isactive == 1)
+                            join(instrument, instrument.userid == user.userid).filter(user.isactive == 1, instrument.isactive == 1)
             
             #if this group has music selected, get the playcounts for the music for each potential player to show to the user
             if thisgroup.musicid is not None:
@@ -374,7 +374,7 @@ def editgroup(logonid,groupid,periodid=None):
                     # grab all groups that share a musicid with this group
                     group.musicid == thisgroup.musicid
                 ).subquery()
-                playersdump = playersdump.outerjoin(musiccounts_subquery, musiccounts_subquery.c.musiccounts_userid == user.userid).add_columns(musiccounts_subquery)
+                playersdump = playersdump.outerjoin(musiccounts_subquery, musiccounts_subquery.c.musiccounts_userid == user.userid).add_columns(musiccounts_subquery.c.musiccount)
             
             playersdump = playersdump.all()
             
@@ -593,7 +593,7 @@ def grouphistory(logonid):
         total = 0
         number = 0
         if thisuserprimary:
-            for p in session.query(instrument.userid).filter(instrument.isactive == 1, instrument.isprimary == 1, instrument.instrumentname == thisuserprimary).group_by(instrument.userid).all():
+            for p in session.query(instrument.userid).filter(instrument.isactive == 1, instrument.isprimary == 1, instrument.instrumentname == thisuserprimary.instrumentname).group_by(instrument.userid).all():
                 total = total + playcount(session, p.userid)
                 number = number + 1
             average = "%.2f" % (float(total) / float(number))

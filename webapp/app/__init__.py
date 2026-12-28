@@ -22,9 +22,11 @@ from .SMTPemail import *
 from .invites import *
 from .tablefunctions import *
 from .syncLibrary import *
+from .stats import getstats
 from io import StringIO
 import qrcode
 import base64
+import gzip
 from .errors import *
 
 #Make the WSGI interface available at the top level so wfastcgi can get it.
@@ -629,54 +631,38 @@ def autofillgroup(logonid,groupid):
     finally:
         session.rollback()
 
+#The stats page used to be called group history. Send old links and bookmarks to the new page
 @app.route('/user/<logonid>/grouphistory/')
 def grouphistory(logonid):
+    return redirect('/user/%s/stats/' % logonid)
+
+@app.route('/user/<logonid>/stats/')
+def statspage(logonid):
 
     try:
         session = Session()
         thisuser = getuser(session,logonid,True)
-        log('GROUPHISTORY: user firstname:%s lastname:%s method:%s' % (thisuser.firstname, thisuser.lastname, request.method))
+        log('STATS: user firstname:%s lastname:%s method:%s' % (thisuser.firstname, thisuser.lastname, request.method))
     except Exception as ex:
         
         return str(ex)
 
     try:
-        now = datetime.datetime.now() #get the time now
-        groups = session.query(group.groupname, group.groupid, period.periodid, period.starttime, period.endtime, groupassignment.instrumentname, group.status, location.locationname).\
-                    join(groupassignment).outerjoin(period).outerjoin(location).filter(groupassignment.userid == thisuser.userid, group.groupname != 'absent').order_by(period.starttime).all()
-        debuglog(groups)
-        count = playcount(session, thisuser.userid)
-
-        thisuserprimary = session.query(instrument.instrumentname).filter(instrument.userid == thisuser.userid, instrument.isprimary == 1).first()
-        total = 0
-        number = 0
-        if thisuserprimary:
-            for p in session.query(instrument.userid).filter(instrument.isactive == 1, instrument.isprimary == 1, instrument.instrumentname == thisuserprimary.instrumentname).group_by(instrument.userid).all():
-                total = total + playcount(session, p.userid)
-                number = number + 1
-            average = "%.2f" % (float(total) / float(number))
-            debuglog('Found total number of %s players to be %s and plays by all of them totalling %s giving an average of %s' % (thisuserprimary, number, total, average))
-        else:
-            average = None
-        
-        return render_template('grouphistory.html', \
+        response = make_response(render_template('stats.html', \
                                 thisuser=thisuser, \
-                                groups = groups, \
+                                stats=getstats(session, thisuser), \
                                 campname=getconfig('Name'), favicon=getconfig('Favicon_URL'), instrumentlist=getconfig('Instruments').split(","), supportemailaddress=getconfig('SupportEmailAddress'), \
-                                now=now, \
-                                playcount=count, \
-                                average=average, \
-                                thisuserprimary=thisuserprimary, \
-                                )
+                                ))
+        #this page has several years of data in it, so compress it for people on slow camp internet
+        if 'gzip' in request.headers.get('Accept-Encoding', ''):
+            response.set_data(gzip.compress(response.get_data()))
+            response.headers['Content-Encoding'] = 'gzip'
+            response.headers['Vary'] = 'Accept-Encoding'
+        return response
     except Exception as ex:
         log('Failed to execute %s for user %s %s with exception: %s.' % (request.method, thisuser.firstname, thisuser.lastname, ex))
-        message = ('Failed to execute %s with exception: %s. Try refreshing the page and trying again or contact camp administration.' % (request.method, ex))
         session.rollback()
-        
-        if request.method == 'GET':
-            return errorpage(thisuser,'Failed to display page. %s' % ex)
-        else:
-            return jsonify(message = message, url = 'none')
+        return errorpage(thisuser,'Failed to display page. %s' % ex)
 
 @app.route('/user/<logonid>/musiclibrary/')
 def musiclibrary(logonid):

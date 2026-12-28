@@ -1,79 +1,24 @@
 {% extends "layout.html" %}
-{% block title %}Group History - {{ campname }}{% endblock %}
+{% block title %}Stats - {{ campname }}{% endblock %}
 {% block head %}
-<script>
-    $(document).ready(function () {
-
-        $(function () {
-            $(".tablesorter").tablesorter({
-            });
-        });
-    });
-</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Abril+Fatface&display=swap">
+<link rel="stylesheet" href="/css/stats.css">
 {% endblock %}
 {% block breadcrumbs %}
-<li class="w3-hide-small"><a href="#" class="w3-hover-white">Group History</a></li>
+<li class="w3-hide-small"><a href="#" class="w3-hover-white">Stats</a></li>
 {% endblock %}
 {% block content %}
-{% if thisuserprimary or groups %}
-<div class="w3-row">
-    <div class="w3-container">
-        <h2>Group History</h2>
-        <p>Number of times you have played so far this camp: {{ playcount }}</p>
-        {% if thisuserprimary %}
-        <p>Average number for {{ thisuserprimary.instrumentname }} players: {{ average }}</p>
-        {% endif %}
-        <table style="width:100%" class="tablesorter">
-            <thead>
-                <tr>
-                    <th>Date</th>
-                    <th>Time</th>
-                    <th>Name</th>
-                    <th class="w3-hide-small">Instrument</th>
-                    <th class="w3-hide-small">Location</th>
-                    <th>Status</th>
-                </tr>
-            </thead>
-            <tbody class="zebra-table">
-                {% for g in groups %}
-                <tr>
-                    <td>
-                        {% if g.periodid != None %}
-                        <a href="/user/{{ thisuser.logonid }}/date/{{ g.starttime.strftime('%Y-%m-%d') }}/">{{ g.starttime.strftime('%d %b') }}</a>
-                    </td>
-                    {% else %}
-                    Queued
-                    {% endif %}
-                    <td>
-                        {% if g.periodid != None %}
-                        <a href="/user/{{ thisuser.logonid }}/period/{{ g.periodid }}/">{{ g.starttime.strftime('%H:%M') }}</a>
-                        {% else %}
-                        Queued
-                        {% endif %}
-                    </td>
-                    <td><a href="/user/{{ thisuser.logonid }}/group/{{ g.groupid }}/">{{ g.groupname }}</a></td>
-                    <td class="w3-hide-small">{{ g.instrumentname or '' }}</td>
-                    <td class="w3-hide-small">{{ g.locationname }}</td>
-                    <td>
-                        {% if g.status == 'Confirmed' and now > g.endtime %}
-                        Complete
-                        {% elif g.status == 'Confirmed' and now > g.starttime %}
-                        In Progress
-                        {% else %}
-                        {{ g.status }}
-                        {% endif %}
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+<div class="st" id="stats">
+    <div class="st-bar no-print">
+        <div class="st-views" id="st-views" role="group" aria-label="Dashboard"></div>
+        <div class="st-years" id="st-years" role="group" aria-label="Year"></div>
     </div>
+    <div id="st-content"><noscript>This page needs JavaScript.</noscript></div>
+    <div class="st-tip" id="st-tip" role="tooltip"></div>
+    <dialog class="st-dialog" id="st-dialog" aria-labelledby="st-dialog-title"></dialog>
 </div>
-{% else %}
-<div class="w3-row">
-    <div class="w3-container">
-        <p>You haven't been in any groups yet.</p>
-    </div>
-</div>
-{% endif %}
+<script type="application/json" id="st-data">{{ stats|tojson }}</script>
+<script>var statsHome = '/user/{{ thisuser.logonid }}/';</script>
+<script src="/js/musicglyphs.js"></script>
+<script src="/js/stats.js"></script>
 {% endblock %}

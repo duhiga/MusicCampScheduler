@@ -122,7 +122,7 @@ Duties are jobs that people sign themselves up for, such as cleaning up after di
 
 Like periods, they recur every day of camp. Set `MinimumDuties` in `.env` to the number of duties each person has to do. People are reminded on their home page until they have signed up for that many, as long as there are places left. They can sign up there or on the Duties page. Admins can also allocate, move and remove anyone on the Duties page. Once people have enough, the sign up buttons on the home page go away, but they can still sign up for extra duties on the Duties page.
 
-The description is optional. A duty is at the same time as its period, and appears with it in people's schedules. If you give it a `StartTime` and `EndTime`, it gets its own entry at that time. Use this for jobs like setting up, which happen before the period starts.
+The description is optional. A duty is at the same time as its period, and appears with it in people's schedules. If you give it a `StartTime` and `EndTime`, the sign up button is still with its period, but once someone signs up it gets its own entry in their schedule at that time. Use this for jobs like setting up, which happen before the period starts.
 
 To add duties, or change their descriptions, times or how many people they need, upload `config.xml` again. People who are already signed up keep their places. Duties that you take out of the file aren't deleted.
 

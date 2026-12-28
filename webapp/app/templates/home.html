@@ -116,11 +116,7 @@
                 var end = $(this).data('end');
                 var label = '';
                 var current = start <= now && now < end;
-                //duties they haven't signed up for aren't something they have on
-                if ($(this).hasClass('hs-offer')) {
-                    current = false;
-                }
-                else if (current) {
+                if (current) {
                     label = 'Now';
                 }
                 else if (start > now && (next === null || start == next)) {
@@ -200,16 +196,13 @@
     <ul class="hs-list">
         {% for p, d in timeline %}
         {% if d %}
-        <li class="hs-row hs-duty {% if not d.mine %}hs-offer{% endif %}" data-start="{{ d.starttime.timestamp()|int }}" data-end="{{ d.endtime.timestamp()|int }}">
+        <li class="hs-row hs-duty" data-start="{{ d.starttime.timestamp()|int }}" data-end="{{ d.endtime.timestamp()|int }}">
             <a class="hs-time" href="{{ home }}/duties/" tabindex="-1" aria-hidden="true"><b>{{ d.starttime.strftime('%H:%M') }}</b><span>{{ d.endtime.strftime('%H:%M') }}</span></a>
             <div class="hs-main">
-                <a class="hs-title" href="{{ home }}/duties/" aria-label="{{ 'Your duty' if d.mine else 'Duty' }}: {{ d.name }}, {{ d.starttime.strftime('%H:%M') }} to {{ d.endtime.strftime('%H:%M') }}"><i class="fa fa-hands-helping"></i> {{ 'Your duty' if d.mine else 'Duty' }}: {{ d.name }}</a>
+                <a class="hs-title" href="{{ home }}/duties/" aria-label="Your duty: {{ d.name }}, {{ d.starttime.strftime('%H:%M') }} to {{ d.endtime.strftime('%H:%M') }}"><i class="fa fa-hands-helping"></i> Your duty: {{ d.name }}</a>
                 <span class="hs-badge hs-when" hidden></span>
                 {% if d.description %}<div class="hs-sub">{{ d.description }}</div>{% endif %}
             </div>
-            {% if not d.mine %}
-            <div class="hs-duties no-print"><button type="button" class="duty_button" data-dutyid="{{ d.dutyid }}">Sign up for {{ d.name }}</button></div>
-            {% endif %}
         </li>
         {% else %}
         {% set away = p.starttime < thisuser.arrival or p.starttime > thisuser.departure %}
@@ -257,7 +250,7 @@
                 <a href="{{ home }}/duties/"><i class="fa fa-check"></i> Your duty: {{ d.name }}{% if d.description %}<small>{{ d.description }}</small>{% endif %}</a>
                 {% endfor %}
                 {% for d in duties if not d.mine %}
-                <button type="button" class="duty_button no-print" data-dutyid="{{ d.dutyid }}" {% if d.description %}title="{{ d.description }}"{% endif %}>Sign up for {{ d.name }}</button>
+                <button type="button" class="duty_button no-print" data-dutyid="{{ d.dutyid }}" {% if d.description %}title="{{ d.description }}"{% endif %}>Sign up for {{ d.name }} duty</button>
                 {% endfor %}
             </div>
             {% endif %}

@@ -110,8 +110,8 @@ def home(logonid,inputdate='n'):
                 unscheduled = True
                 break
 
-        #Duties are shown with their period, unless they have their own time. Those get their own entry in the schedule, as long as
-        #it's this user's duty or one they can sign up for. Once they have enough duties, they aren't offered any more here
+        #Duties are shown with their period, with a button for each one that this user can sign up for. Once they have enough duties, they
+        #aren't offered any more here. If they're signed up for a duty with its own time, it gets its own entry in the schedule at that time
         duties = getduties(session,thisuser)
         progress = dutyprogress(duties)
         periodduties = {}
@@ -119,10 +119,11 @@ def home(logonid,inputdate='n'):
         for d in duties:
             if not d['mine'] and not (d['canjoin'] and progress['togo']):
                 continue
-            if not d['timed']:
+            if d['mine'] and d['timed']:
+                if d['starttime'].date() == displaydate.date():
+                    timeline.append((None, d))
+            else:
                 periodduties.setdefault(d['period'].periodid,[]).append(d)
-            elif d['starttime'].date() == displaydate.date():
-                timeline.append((None, d))
         timeline.sort(key=lambda entry: entry[1]['starttime'] if entry[1] else entry[0].starttime)
 
         return render_template('home.html', \

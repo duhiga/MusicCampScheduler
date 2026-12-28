@@ -63,13 +63,21 @@
 </section>
 {% endfor %}
 {% endmacro %}
+{% macro peoplefilters() %}
+<fieldset class="du-ages">
+    <legend>Age</legend>
+    {% for a in ages %}<label><input type="checkbox" class="du-age" value="{{ a.name }}" autocomplete="off" {% if a.shown %}checked{% endif %}> {{ a.name }}</label>
+    {% endfor %}
+</fieldset>
+{% if progress.minimum %}<label><input type="checkbox" class="du-short" autocomplete="off"> Only people with duties to go</label>{% endif %}
+{% endmacro %}
 {% block content %}
 {% set mine = duties|selectattr('mine')|list %}
 {% set past = duties|selectattr('past')|list %}
 {% set upcoming = duties|rejectattr('past')|list %}
 <div class="du {% if admin %}du-admin{% endif %}" id="duties"><div>
     <div class="du-main">
-    <h1>Duties{% if admin %} <button type="button" class="du-new"><i class="fa fa-plus" aria-hidden="true"></i> New duty</button>{% endif %}</h1>
+    <h1>Duties{% if admin %} <span>{% if duties %}<button type="button" class="du-showpeople"><i class="fa fa-users" aria-hidden="true"></i> People</button> {% endif %}<button type="button" class="du-new"><i class="fa fa-plus" aria-hidden="true"></i> New duty</button></span>{% endif %}</h1>
     {% if not duties %}
     <p>There are no duties at this camp yet.</p>
     {% else %}
@@ -101,15 +109,15 @@
     {% endif %}
     </div>
     {% if admin and duties %}
-    <!-- everyone who can be allocated. On small screens this is hidden, and "Add someone" shows the same people -->
+    <!-- everyone who can be allocated. On small screens this is hidden. The People button and "Add someone" show the same people -->
     <aside class="du-people" aria-label="People">
         <h2>People</h2>
         <p>Drag people onto a duty, or from one duty to another. Drop them back here to take them off. <span class="du-key du-key-me">You</span> <span class="du-key">Other people</span></p>
         <input type="search" id="du-search" placeholder="Search" aria-label="Search people" autocomplete="off">
-        {% if progress.minimum %}<label><input type="checkbox" id="du-short"> Only people with duties to go</label>{% endif %}
+        {{ peoplefilters() }}
         <ul>
             {% for u in people %}
-            <li class="{{ 'du-me' if u.userid == thisuser.userid else 'du-person' }}" draggable="true" data-userid="{{ u.userid }}" data-name="{{ u.name }}" {% if u.short %}data-short{% endif %}><i class="fa fa-grip-vertical" aria-hidden="true"></i> <span>{{ u.name }}{% if u.userid == thisuser.userid %} (you){% endif %}</span> <small>{{ u.done }}{% if progress.minimum %} of {{ progress.minimum }}{% endif %}</small></li>
+            <li class="{{ 'du-me' if u.userid == thisuser.userid else 'du-person' }}" draggable="true" data-userid="{{ u.userid }}" data-name="{{ u.name }}" data-age="{{ u.age }}" {% if u.short %}data-short{% endif %}><i class="fa fa-grip-vertical" aria-hidden="true"></i> <span>{{ u.name }}{% if u.userid == thisuser.userid %} (you){% endif %}</span> <small>{{ u.done }}{% if progress.minimum %} of {{ progress.minimum }}{% endif %}</small></li>
             {% endfor %}
         </ul>
     </aside>
@@ -121,6 +129,14 @@
     <input type="search" id="du-dialog-search" placeholder="Search" aria-label="Search people" autocomplete="off">
     <ul></ul>
     <button type="button" class="du-close">Cancel</button>
+</dialog>
+<!-- the list of people, for screens that are too small to have it at the side -->
+<dialog class="du-dialog" id="du-people-dialog" aria-labelledby="du-people-title">
+    <h2 id="du-people-title" tabindex="-1" autofocus>People (<span></span>)</h2>
+    <input type="search" placeholder="Search" aria-label="Search people" autocomplete="off">
+    {{ peoplefilters() }}
+    <ul></ul>
+    <button type="button" class="du-close">Close</button>
 </dialog>
 <!-- adds a duty, or changes one -->
 <dialog class="du-dialog" id="du-editor" aria-labelledby="du-editor-title">

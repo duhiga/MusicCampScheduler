@@ -9,22 +9,26 @@ $(document).ready(function () {
         toast($('<i>').text(message).html(), category);
     }
 
-    //hides the people who don't match the search. short leaves out everyone who has enough duties
-    function filter(list, search, short) {
+    //hides the people who don't match the search. If there's a panel, its checkboxes choose the ages to show, and can leave out everyone who has enough duties
+    function filter(list, search, panel) {
+        var short = !!panel && panel.find('.du-short').prop('checked');
+        var ages = panel ? panel.find('.du-age:checked').map(function () { return this.value; }).get() : null;
         search = $.trim(search || '').toLowerCase();
         list.children().each(function () {
-            this.hidden = String($(this).data('name')).toLowerCase().indexOf(search) < 0 || !!short && !this.hasAttribute('data-short');
+            this.hidden = String($(this).data('name')).toLowerCase().indexOf(search) < 0 || short && !this.hasAttribute('data-short') ||
+                !!ages && $.inArray(this.getAttribute('data-age'), ages) < 0;
         });
     }
 
     function filterpeople() {
-        filter($('.du-people ul'), $('#du-search').val(), $('#du-short').prop('checked'));
+        filter($('.du-people ul'), $('#du-search').val(), $('.du-people'));
     }
 
     //gets the duties from the server again, without losing the user's place on the page
     function refresh(done) {
         var pastopen = $('#du-past').prop('open');
-        var search = $('#du-search').val(), short = $('#du-short').prop('checked'), scroll = $('.du-people ul').scrollTop();
+        var search = $('#du-search').val(), scroll = $('.du-people ul').scrollTop();
+        var checked = $('.du-people :checkbox').map(function () { return this.checked; }).get();
         $('#duties').load(dutiesUrl + ' #duties > div', function (response, status) {
             if (status == 'error') {
                 location.reload();
@@ -32,7 +36,7 @@ $(document).ready(function () {
             }
             $('#du-past').prop('open', pastopen);
             $('#du-search').val(search);
-            $('#du-short').prop('checked', short);
+            $('.du-people :checkbox').each(function (i) { this.checked = checked[i]; });
             filterpeople();
             $('.du-people ul').scrollTop(scroll);
             done();
@@ -125,7 +129,7 @@ $(document).ready(function () {
         edit(null);
     }).on('click', '.du-edit', function () {
         edit($(this).closest('.du-card'));
-    }).on('input change', '#du-search, #du-short', filterpeople).on('dragstart', '.du-me, .du-person', function (e) {
+    }).on('input change', '#du-search, .du-people :checkbox', filterpeople).on('dragstart', '.du-me, .du-person', function (e) {
         if (saving) { return false; }
         dragged = {duty: $(this).data('dutyid'), userid: $(this).data('userid')};
         e.originalEvent.dataTransfer.effectAllowed = 'move';
@@ -156,6 +160,8 @@ $(document).ready(function () {
         }
     });
 
+    filterpeople();
+
     //---------- choosing someone to add, for admins without a mouse or with a small screen ----------
     var dialog = $('#du-dialog');
 
@@ -173,6 +179,28 @@ $(document).ready(function () {
         }).get());
         dialog[0].showModal();
     }
+
+    //---------- the list of people, for admins with a small screen ----------
+    var peopledialog = $('#du-people-dialog');
+
+    function filterpeopledialog() {
+        var list = peopledialog.find('ul');
+        filter(list, peopledialog.find('input[type=search]').val(), peopledialog);
+        peopledialog.find('h2 span').text(list.children(':not([hidden])').length);
+    }
+
+    $('#duties').on('click', '.du-showpeople', function () {
+        peopledialog.find('input[type=search]').val('');
+        peopledialog.find('ul').empty().append($('.du-people li').clone().prop('hidden', false).removeAttr('draggable'));
+        filterpeopledialog();
+        peopledialog[0].showModal();
+        peopledialog.find('ul').scrollTop(0);
+    });
+    peopledialog.on('input change', 'input', filterpeopledialog).on('click', '.du-close', function () {
+        peopledialog[0].close();
+    }).on('click', function (e) {
+        if (e.target == this) { this.close(); }     //outside the dialog
+    });
 
     //---------- adding or changing a duty, for admins ----------
     var editor = $('#du-editor'), editing = null;     //editing is the id of the duty, or null for a new one

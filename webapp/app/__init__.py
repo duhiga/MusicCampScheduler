@@ -111,7 +111,7 @@ def home(logonid,inputdate='n'):
                 break
 
         #Duties are shown with their period, with a button for each one that this user can sign up for. Once they have enough duties, they
-        #aren't offered any more here. If they're signed up for a duty with its own time, it gets its own entry in the schedule at that time.
+        #aren't offered any more here. A duty they're signed up for gets its own entry in the schedule.
         #Duties for all campers always get their own entry, so that everyone notices them.
         #All day duties don't have a time. They go at the top, with a bar down the side of everything else,
         #and so do the buttons to sign up for them
@@ -133,7 +133,7 @@ def home(logonid,inputdate='n'):
             if d['allday']:
                 if d['starttime'].date() == displaydate.date():
                     (alldayduties if d['mine'] else alldayoffers).append(d)
-            elif d['mine'] and d['timed']:
+            elif d['mine']:
                 if d['starttime'].date() == displaydate.date():
                     timeline.append((None, d))
             else:

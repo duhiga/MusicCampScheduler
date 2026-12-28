@@ -23,6 +23,7 @@ from .invites import *
 from .tablefunctions import *
 from .syncLibrary import *
 from .stats import getstats
+from .duties import getduties, getdutypeople, dutyprogress, changeduties, saveduty
 from io import StringIO
 import qrcode
 import base64
@@ -109,6 +110,36 @@ def home(logonid,inputdate='n'):
                 unscheduled = True
                 break
 
+        #Duties are shown with their period, with a button for each one that this user can sign up for. Once they have enough duties, they
+        #aren't offered any more here. If they're signed up for a duty with its own time, it gets its own entry in the schedule at that time.
+        #Duties for all campers always get their own entry, so that everyone notices them.
+        #All day duties don't have a time. They go at the top, with a bar down the side of everything else,
+        #and so do the buttons to sign up for them
+        duties = getduties(session,thisuser)
+        progress = dutyprogress(duties)
+        periodduties = {}
+        timeline = [(p, None) for p in schedule]
+        alldayduties, alldayoffers = [], []
+        for d in duties:
+            if d['everyone']:
+                if d['included'] and d['starttime'].date() == displaydate.date():
+                    if d['allday']:
+                        alldayduties.append(d)
+                    else:
+                        timeline.append((None, d))
+                continue
+            if not d['mine'] and not (d['canjoin'] and progress['togo']):
+                continue
+            if d['allday']:
+                if d['starttime'].date() == displaydate.date():
+                    (alldayduties if d['mine'] else alldayoffers).append(d)
+            elif d['mine'] and d['timed']:
+                if d['starttime'].date() == displaydate.date():
+                    timeline.append((None, d))
+            else:
+                periodduties.setdefault(d['period'].periodid,[]).append(d)
+        timeline.sort(key=lambda entry: entry[1]['starttime'] if entry[1] else entry[0].starttime)
+
         return render_template('home.html', \
                             thisuser=thisuser, \
                             date=displaydate,\
@@ -119,6 +150,11 @@ def home(logonid,inputdate='n'):
                             currentannouncement=announcementcontent, \
                             now = datetime.datetime.now(), \
                             unscheduled=unscheduled, \
+                            periodduties=periodduties, \
+                            timeline=timeline, \
+                            alldayduties=alldayduties, \
+                            alldayoffers=alldayoffers, \
+                            dutyprogress=progress, \
                             )
 
     except Exception as ex:
@@ -663,6 +699,57 @@ def statspage(logonid):
         log('Failed to execute %s for user %s %s with exception: %s.' % (request.method, thisuser.firstname, thisuser.lastname, ex))
         session.rollback()
         return errorpage(thisuser,'Failed to display page. %s' % ex)
+
+#Shows all of the duties and who is doing them. Users sign themselves up, move and remove themselves by posting the ids of the duties to add and remove.
+#Admins can do the same for anyone, by including a userid. They can also add and change the duties themselves, by posting a duty. See saveduty
+@app.route('/user/<logonid>/duties/', methods=['GET', 'POST'])
+def dutiespage(logonid):
+
+    try:
+        session = Session()
+        thisuser = getuser(session,logonid,True)
+        log('DUTIES: user firstname:%s lastname:%s method:%s' % (thisuser.firstname, thisuser.lastname, request.method))
+    except Exception as ex:
+        return str(ex)
+
+    try:
+        if request.method == 'POST':
+            if request.json.get('duty'):
+                if thisuser.isadmin != 1:
+                    raise ValidationError('Only admins can change duties.')
+                saved = saveduty(session, request.json['duty'])
+                dutyid = saved.dutyid
+                session.commit()
+                return jsonify(message = 'success', url = 'none', dutyid = dutyid)
+            add, remove = request.json.get('add'), request.json.get('remove')
+            target, allocating = thisuser, False
+            if request.json.get('userid'):
+                if thisuser.isadmin != 1:
+                    raise ValidationError('Only admins can change other people\'s duties.')
+                target, allocating = getuser(session,request.json['userid']), True
+            changeduties(session, target, add=int(add) if add else None, remove=int(remove) if remove else None,
+                            allocating=allocating, confirmed=bool(request.json.get('confirmed')))
+            session.commit()
+            return jsonify(message = 'success', url = 'none')
+        duties = getduties(session,thisuser,hidden=thisuser.isadmin == 1)
+        return render_template('duties.html', \
+                                thisuser=thisuser, \
+                                duties=duties, \
+                                progress=dutyprogress(duties), \
+                                people=getdutypeople(session) if thisuser.isadmin == 1 else None, \
+                                allperiods=session.query(period).order_by(period.starttime, period.endtime).all() if thisuser.isadmin == 1 else None, \
+                                now=datetime.datetime.now(), \
+                                campname=getconfig('Name'), favicon=getconfig('Favicon_URL'), instrumentlist=getconfig('Instruments').split(","), supportemailaddress=getconfig('SupportEmailAddress'), \
+                                )
+    except Exception as ex:
+        session.rollback()
+        handle_exception(request.method, thisuser.firstname, thisuser.lastname, ex)
+        if request.method == 'GET':
+            return errorpage(thisuser,'Failed to display page. %s' % ex)
+        elif isinstance(ex, AppError):
+            return jsonify(message = str(ex), url = 'none', confirm = isinstance(ex, ConfirmError)), 409
+        else:
+            return jsonify(message = 'That didn\'t work. Refresh the page and try again.', url = 'none'), 500
 
 @app.route('/user/<logonid>/musiclibrary/')
 def musiclibrary(logonid):
@@ -2138,6 +2225,11 @@ def periodeditor(session, thisuser, periodid=None):
             raise ValidationError('Enter a date, start time and end time.')
         if endtime <= starttime:
             raise ValidationError('The end time must be after the start time, on the same day.')
+        if periodid is not None:
+            #duties with their own time move with the period
+            for d in session.query(duty).filter(duty.periodid == periodid, duty.starttime != None).all():
+                d.starttime += starttime - thisperiod.starttime
+                d.endtime += starttime - thisperiod.starttime
         thisperiod.starttime = starttime
         thisperiod.endtime = endtime
         if absentees is not None:

@@ -35,15 +35,25 @@
     >
     <!-- Fill in the each period object with period names and times. Note the time format, ensure you enter it in the 
          format HH:mm (in 24 hour time). Each of these periods will recur every day that is covered by your start and 
-         end time. -->
-    <Period Name="Breakfast" StartTime="07:30" EndTime="09:00" Meal="1"></Period>
+         end time. To have people sign up for duties during a period, put a Duty inside it for each one, with its name, 
+         a description and how many people it needs. A duty is at the same time as its period unless you give it a
+         StartTime and EndTime, then it gets its own entry in the schedule of whoever signs up. The MinimumDuties setting in .env is how many duties each person has to do. -->
+    <Period Name="Breakfast" StartTime="07:30" EndTime="09:00" Meal="1">
+      <Duty Name="Breakfast Setup" Description="Set the tables and put out breakfast before everyone arrives." StartTime="07:00" EndTime="07:30" People="5"></Duty>
+      <Duty Name="Breakfast Cleanup" Description="Clear and wipe the tables, and help wash up." People="5"></Duty>
+    </Period>
     <Period Name="Newbies" StartTime="08:00" EndTime="09:00" Meal="0"></Period>
     <Period Name="Period 1" StartTime="09:00" EndTime="10:15" Meal="0"></Period>
     <Period Name="Period 2" StartTime="10:45" EndTime="12:00" Meal="0"></Period>
-    <Period Name="Lunch" StartTime="12:00" EndTime="13:00" Meal="1"></Period>
+    <Period Name="Lunch" StartTime="12:00" EndTime="13:00" Meal="1">
+      <Duty Name="Lunch Cleanup" Description="Clear and wipe the tables, and help wash up." People="3"></Duty>
+    </Period>
     <Period Name="Period 3" StartTime="15:00" EndTime="16:15" Meal="0"></Period>
     <Period Name="Period 4" StartTime="16:15" EndTime="17:30" Meal="0"></Period>
-    <Period Name="Dinner" StartTime="18:30" EndTime="19:30" Meal="1"></Period>
+    <Period Name="Dinner" StartTime="18:30" EndTime="19:30" Meal="1">
+      <Duty Name="Dinner Setup" Description="Set the tables and put out water before dinner." StartTime="18:00" EndTime="18:30" People="5"></Duty>
+      <Duty Name="Dinner Cleanup" Description="Clear and wipe the tables, and help wash up." People="5"></Duty>
+    </Period>
     <Period Name="Period 5" StartTime="19:30" EndTime="21:00" Meal="0"></Period>
     <!-- Fill in the location objects. Locations are places that groups can rehearse 
         DisabledInstruments is optional, it configures which instruments are not allowed in which venues.

@@ -1,0 +1,139 @@
+/* The duties page. Everything is prefixed with du- so it can't affect other pages */
+.du {max-width: 1000px; margin: 0 auto; padding: 12px 16px 20px;}
+.du h1 {font-size: 24px; margin: 6px 0 10px;}
+.du ul {list-style: none; margin: 0; padding: 0;}
+.du :focus-visible {outline: 3px solid #1a73e8; outline-offset: 1px;}
+
+/* how many are left to do, and the ones you have */
+.du-bar {margin-bottom: 16px; padding: 12px; background: #ffc107; color: #000;}
+.du-bar.du-done {background: #e0e0e0;}
+.du-bar p {margin: 0;}
+.du-bar p > b {display: block; font-size: 22px; line-height: 1.3;}
+.du-bar ul {display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px;}
+.du-bar .du-hint {display: none; margin-top: 8px; font-size: 14px;}
+
+.du-me {padding: 6px 10px; background: #9c27b0; color: #fff;}
+.du-me .fa {display: none; margin-right: 4px; opacity: .8;}
+
+.du details {margin-bottom: 20px;}
+.du summary {padding: 10px 0; cursor: pointer;}
+.du-period {margin-bottom: 22px;}
+.du-period h3 {margin: 0 0 6px; font-size: 19px;}
+.du-period h3 small {margin-left: 10px; font-size: 15px; color: #595959;}
+.du-cards {display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 10px;}
+.du-card {display: flex; flex-direction: column; padding: 12px; background: #f1f1f1; overflow-wrap: anywhere;}
+.du-card.du-mine {box-shadow: inset 0 0 0 3px #9c27b0;}
+.du-head {display: flex; justify-content: space-between; gap: 10px; margin-bottom: 6px;}
+.du-head h4 {margin: 0; font-size: 17px; font-weight: bold;}
+.du-head span {white-space: nowrap; color: #595959;}
+.du-time {margin: 0 0 4px; font-size: 15px; font-weight: bold;}
+.du-description {margin: 0 0 8px; font-size: 14px;}
+.du-card .du-signedup {flex: 1; margin-bottom: 10px;}
+.du-card li {margin-bottom: 2px;}
+.du-none, .du-reason {color: #595959;}
+.du-card .du-reason {margin: 0;}
+.du-card button {min-height: 44px; border: 0; background: #000; color: #fff; font: inherit; cursor: pointer;}
+.du-card button:hover {background: #444;}
+.du-card .du-remove {background: #fff; color: #000; box-shadow: inset 0 0 0 1px #757575;}
+.du-card .du-remove:hover {background: #ddd;}
+.du-card button:disabled {opacity: .5; cursor: default;}
+
+/* with a mouse, your duties can be dragged, and stay in reach while you scroll */
+@media (hover: hover) and (pointer: fine) {
+    .du-bar {position: sticky; top: 51px; z-index: 1;}
+    .du-bar .du-hint {display: block;}
+    .du-me {cursor: grab;}
+    .du-me .fa {display: inline-block;}
+}
+.du-dragging .du-card[data-open] {box-shadow: inset 0 0 0 2px #2e7d32;}
+.du-dragging .du-card:not([data-open]) {opacity: .5;}
+.du-dragging .du-card.du-over {background: #c8e6c9;}
+
+/* Admins can move anyone. You are purple, everyone else is blue */
+.du-person {display: flex; align-items: center; padding: 6px 10px; background: #1565c0; color: #fff;}
+.du-person span {flex: 1; min-width: 0;}
+.du-person .fa {display: none; margin-right: 8px; opacity: .8;}
+.du-card .du-take {width: 32px; min-height: 32px; margin: -4px -8px -4px 6px; padding: 0; background: none; font-size: 20px; line-height: 1;}
+.du-card .du-take:hover {background: rgba(0, 0, 0, .3);}
+.du-card .du-assign {min-height: 40px; margin-top: 4px; background: none; color: #1565c0; text-decoration: underline;}
+.du-card .du-assign:hover {background: #ddd;}
+
+.du-people {display: none;}
+.du-people h2 {margin: 0; font-size: 19px;}
+.du-people p {margin: 4px 0 8px; font-size: 14px;}
+.du-people label {display: block; margin-top: 8px; font-size: 14px;}
+.du-people ul {flex: 1; min-height: 0; margin-top: 8px; overflow-y: auto;}
+.du-people li {display: flex; align-items: center; margin-bottom: 2px; overflow-wrap: anywhere;}
+.du-people li[hidden], .du-dialog li[hidden] {display: none;}
+.du-people li span {flex: 1; min-width: 0;}
+.du-people li small {margin-left: 8px; white-space: nowrap;}
+.du-people input[type=search], .du-dialog input {width: 100%; padding: 8px; border: 1px solid #757575; font: inherit;}
+.du-key {padding: 1px 6px; background: #1565c0; color: #fff; white-space: nowrap;}
+.du-key-me {background: #9c27b0;}
+
+.du-dialog {width: min(420px, calc(100vw - 24px)); max-height: 85vh; padding: 16px; border: 0; box-shadow: 0 4px 16px rgba(0, 0, 0, .4);}
+.du-dialog[open] {display: flex; flex-direction: column;}
+.du-dialog::backdrop {background: rgba(0, 0, 0, .5);}
+.du-dialog h2 {margin: 0 0 10px; font-size: 19px;}
+.du-dialog ul {flex: 1; min-height: 120px; margin: 10px 0; padding: 0; overflow-y: auto; list-style: none;}
+.du-dialog li button {display: flex; justify-content: space-between; width: 100%; min-height: 44px; padding: 8px 10px; border: 0; border-bottom: 1px solid #ddd; background: none; font: inherit; text-align: left; cursor: pointer;}
+.du-dialog li button:hover {background: #eee;}
+.du-dialog li button:disabled {opacity: .5; cursor: default;}
+.du-dialog .du-close {min-height: 44px; border: 0; background: #000; color: #fff; font: inherit; cursor: pointer;}
+
+@media (hover: hover) and (pointer: fine) {
+    .du-person {cursor: grab;}
+    .du-person .fa {display: inline-block;}
+}
+@media (hover: hover) and (pointer: fine) and (min-width: 1100px) {
+    .du-admin {max-width: 1500px;}
+    .du-admin > div {display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 20px; align-items: start;}
+    .du-people {position: sticky; top: 63px; display: flex; flex-direction: column; height: calc(100vh - 75px); padding: 12px; background: #f1f1f1;}
+}
+/* admins can use any duty that the person isn't already on, but are asked first if it's full */
+.du-admin.du-dragging .du-card {opacity: 1; box-shadow: inset 0 0 0 2px #2e7d32;}
+.du-admin.du-dragging .du-card[data-full] {box-shadow: inset 0 0 0 2px #e65100;}
+.du-admin.du-dragging .du-card.du-has {opacity: .5; box-shadow: none;}
+.du-admin.du-dragging .du-card[data-full].du-over {background: #ffe0b2;}
+.du-people.du-over {background: #ffcdd2;}
+
+/* Admins can change how many people a duty needs, add duties and edit them */
+.du h1 {display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;}
+.du-new {min-height: 44px; padding: 0 16px; border: 0; background: #000; color: #fff; font-size: 16px; cursor: pointer;}
+.du-new:hover {background: #444;}
+.du-card.du-hidden {background: #fff; box-shadow: inset 0 0 0 1px #757575;}
+.du-card.du-hidden .du-reason {margin-bottom: 6px;}
+.du-admin.du-dragging .du-card.du-hidden {opacity: .5; box-shadow: inset 0 0 0 1px #757575;}
+.du-tools {display: flex; flex-wrap: wrap; column-gap: 16px;}
+.du-card .du-tools button {min-height: 40px; margin-top: 4px; padding: 0; background: none; color: #1565c0; text-decoration: underline;}
+.du-card .du-tools button:hover {background: #ddd;}
+#du-editor {overflow-y: auto;}
+#du-editor label {display: block; margin-bottom: 10px;}
+#du-editor select {width: 100%; padding: 8px; border: 1px solid #757575; background: #fff; font: inherit;}
+#du-editor p {margin: 0 0 10px; font-size: 14px;}
+#du-editor .du-error {color: #b71c1c; font-weight: bold;}
+#du-editor form > button {width: 100%; margin-top: 6px;}
+.du-times {display: flex; gap: 10px;}
+.du-times label {flex: 1; min-width: 0;}
+.du-dialog .du-save {min-height: 44px; border: 0; background: #1565c0; color: #fff; font: inherit; cursor: pointer;}
+#du-editor textarea {width: 100%; padding: 8px; border: 1px solid #757575; font: inherit; resize: vertical;}
+#du-editor input[type=checkbox] {width: auto;}
+.du-description {white-space: pre-line;}
+/* the list of tasks, on a duty and in the editor */
+.du-tasks {margin-bottom: 10px; padding: 8px 10px; background: #fff;}
+.du-tasks h5 {margin: 0 0 4px; font-size: 14px; font-weight: bold;}
+.du-tasks ul {margin: 0; padding-left: 18px; list-style: disc; font-size: 14px;}
+.du-hidden .du-tasks {padding: 0;}
+.du-tasklist {margin: 0 0 12px; padding: 0; border: 0;}
+.du-tasklist legend {padding: 0;}
+#du-editor .du-tasklist ul {margin: 4px 0; overflow: visible; min-height: 0;}
+.du-dialog .du-tasklist li {display: flex; gap: 6px; margin-bottom: 6px;}
+.du-dialog .du-tasklist li input {flex: 1; min-width: 0;}
+.du-dialog .du-tasklist li button {width: 44px; flex: none; justify-content: center; align-items: center; padding: 0; border: 1px solid #757575; font-size: 20px; line-height: 1;}
+.du-tasklist .du-addtask {min-height: 40px; padding: 0 12px; border: 1px solid #757575; background: #fff; color: #000; font: inherit; cursor: pointer;}
+.du-tasklist .du-addtask:hover {background: #eee;}
+
+/* duties that everyone does */
+.du-card.du-everyone {background: #ffc107; color: #000; box-shadow: inset 0 0 0 4px #c62828;}
+.du-everyone .du-tools button {color: #000;}
+.du-admin.du-dragging .du-card.du-everyone {opacity: .5; box-shadow: inset 0 0 0 4px #c62828;}

@@ -109,6 +109,32 @@ Dozzle only listens on `127.0.0.1:9999` on the server, so you reach it through a
 6. Log in to an admin user's dashboard (not the Administrator user, which can only do database setup and nothing else) and check that all the periods and configuration uploaded successfully. Using the site as an admin is fairly intuitive: create groups from scratch using the homepage "+Full Group" button, or go to the group scheduling page to automate scheduling for all user requests.
 7. Go back to the useradmin page and tick everyone's box using the very top checkbox. Send email invites and you should be all set. If you do this a few days before camp starts, it gives everyone a chance to upload any extra music they are bringing and make a few group requests, so you can schedule day 1.
 
+## Duties
+
+Duties are jobs that people sign themselves up for, such as cleaning up after dinner. Put them inside the periods in `config.xml`, with how many people each one needs:
+
+```xml
+<Period Name="Dinner" StartTime="18:00" EndTime="19:00" Meal="1">
+  <Duty Name="Dinner Setup" Description="Set the tables and put out water before dinner." StartTime="17:30" EndTime="18:00" People="5"></Duty>
+  <Duty Name="Dinner Cleanup" Description="Clear and wipe the tables, and help wash up." People="5"></Duty>
+</Period>
+```
+
+Like periods, they recur every day of camp. Set `MinimumDuties` in `.env` to the number of duties each person has to do. People are reminded on their home page until they have signed up for that many, as long as there are places left. They can sign up there or on the Duties page. Admins can also allocate, move and remove anyone on the Duties page. Once people have enough, the sign up buttons on the home page go away, but they can still sign up for extra duties on the Duties page.
+
+The description is optional. A duty is at the same time as its period, and appears with it in people's schedules. If you give it a `StartTime` and `EndTime`, the sign up button is still with its period, but once someone signs up it gets its own entry in their schedule at that time. Use this for jobs like setting up, which happen before the period starts.
+
+To add duties, or change their descriptions, times or how many people they need, upload `config.xml` again. People who are already signed up keep their places. Duties that you take out of the file aren't deleted.
+
+Some more things you can put on a `Duty`:
+
+- `AllCampers="1"` for a duty that everyone does. It is highlighted on the schedule of everyone who is at camp then, nobody signs up for it, and it doesn't count towards `MinimumDuties`. It doesn't need `People`.
+- `AllDay="1"` for a duty that goes on all day, instead of a `StartTime` and `EndTime`. It is at the top of the schedule of whoever does it, with a bar down the side of the rest of that day. It can go in any period that is on every day it's needed.
+- `Date="2027-01-05"` for a duty on one day only. If there is another duty with the same name in that period, this replaces it on that day. Use `People="0"` to hide a duty on that day.
+- `<Task>Sweep the floor</Task>` inside the `Duty`, once for each thing that has to be done. They are shown as a list under the description.
+
+Admins can also do this for a single day on the Duties page: add a duty, change its name, description, tasks and times, make it all day or for all campers, or change how many people it needs. Set the number to 0 if a duty isn't needed that day, for example on the last day of camp. It is then hidden from everyone except admins, and doesn't count towards the duties of anyone who had signed up for it. Duties that were added or changed on the website are left alone when you upload `config.xml`.
+
 ## Previous camps on the stats page
 
 The Stats page includes previous camps if their databases are still on the same Postgres server. List them in `.env`, separated by commas:

@@ -18,6 +18,11 @@ class ConflictError(AppError):
     log_level = "info"
     pass
 
+#the change can be made, but the user has to be asked first. The message is the reason
+class ConfirmError(AppError):
+    log_level = "info"
+    pass
+
 class CriticalError(AppError):
     log_level = "critical"
     pass

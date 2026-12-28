@@ -51,6 +51,22 @@
             });
         });
 
+        //signs this user up for a duty
+        $('.duty_button').click(function () {
+            var button = $(this).prop('disabled', true);
+            $.ajax({
+                type: 'POST',
+                url: '/user/{{ thisuser.logonid }}/duties/',
+                contentType: 'application/json',
+                data: JSON.stringify({add: button.data('dutyid')})
+            }).done(function () {
+                location.reload();
+            }).fail(function (xhr) {
+                button.prop('disabled', false);
+                toast(xhr.responseJSON ? xhr.responseJSON.message : 'That didn\'t work. Refresh the page and try again.', 'error');
+            });
+        });
+
         //options menu on each period. Only one is open at a time
         function closeMenu() {
             $('.hs-menu').prop('hidden', true).removeClass('hs-up');
@@ -92,28 +108,40 @@
         //point out what's on now and what's next, grey out what's finished, and move the progress bar
         function showNow() {
             var now = Date.now() / 1000;
-            var foundnext = false;
+            var next = null;
             var progress = 0;
             var rows = $('.hs-row');
-            rows.each(function (i) {
+            rows.each(function () {
                 var start = $(this).data('start');
                 var end = $(this).data('end');
                 var label = '';
                 var current = start <= now && now < end;
-                if (current) {
+                //duties they haven't signed up for aren't something they have on
+                if ($(this).hasClass('hs-offer')) {
+                    current = false;
+                }
+                else if (current) {
                     label = 'Now';
                 }
-                else if (start > now && !foundnext) {
-                    foundnext = true;
+                else if (start > now && (next === null || start == next)) {
+                    next = start;
                     var minutes = Math.ceil((start - now) / 60);
                     label = minutes <= 60 ? 'Next, in ' + minutes + ' min' : 'Next';
                 }
                 $(this).toggleClass('hs-now', current).toggleClass('hs-passed', end <= now).find('.hs-when').text(label).prop('hidden', !label);
-                //the bar moves down each block while it's on. If periods overlap, it moves on when the next one starts
+                //The bar moves down each block while it's on. If blocks overlap, it moves on when the next one starts.
+                //Blocks that start at the same time count as one, so it moves down all of them together
                 if (start <= now) {
-                    var until = Math.min(end, i + 1 < rows.length ? rows.eq(i + 1).data('start') : end);
+                    var together = rows.filter(function () { return $(this).data('start') == start; });
+                    var last = together.last();
+                    var following = rows.eq(rows.index(last) + 1);
+                    var until = Math.max.apply(null, together.map(function () { return $(this).data('end'); }).get());
+                    if (following.length) {
+                        until = Math.min(until, following.data('start'));
+                    }
                     var fraction = until > start ? Math.min((now - start) / (until - start), 1) : 1;
-                    progress = this.offsetTop + this.offsetHeight * fraction;
+                    var top = together[0].offsetTop;
+                    progress = top + (last[0].offsetTop + last[0].offsetHeight - top) * fraction;
                 }
             });
             $('.hs-progress div').height(progress);
@@ -140,6 +168,11 @@
     </nav>
     <h1>{% if date.date() == today.date() %}Today, {% endif %}{{ date.strftime('%A') }} {{ date.day }} {{ date.strftime('%B') }}</h1>
 
+    {% if dutyprogress.togo and dutyprogress.available %}
+    <div class="hs-notice hs-duty-nag no-print"><b>You need to sign up for {{ dutyprogress.togo }} {{ 'more ' if dutyprogress.done }}{{ 'duty' if dutyprogress.togo == 1 else 'duties' }}.</b>
+        Use the sign up buttons in your schedule, or <a href="{{ home }}/duties/">see all duties</a>.</div>
+    {% endif %}
+
     <div id="home_protip_welcome" class="hs-notice hs-tip protip" hidden="hidden">
         <span class="w3-closebtn protip_close">&times;</span>
         <b>Welcome to {{ campname }}!</b> This page always opens on your schedule for today. Tap a session to see who's in it,
@@ -165,7 +198,20 @@
     <div class="hs-day {% if live %}hs-live{% endif %}">
     {% if live %}<div class="hs-progress no-print" aria-hidden="true"><div></div></div>{% endif %}
     <ul class="hs-list">
-        {% for p in schedule %}
+        {% for p, d in timeline %}
+        {% if d %}
+        <li class="hs-row hs-duty {% if not d.mine %}hs-offer{% endif %}" data-start="{{ d.starttime.timestamp()|int }}" data-end="{{ d.endtime.timestamp()|int }}">
+            <a class="hs-time" href="{{ home }}/duties/" tabindex="-1" aria-hidden="true"><b>{{ d.starttime.strftime('%H:%M') }}</b><span>{{ d.endtime.strftime('%H:%M') }}</span></a>
+            <div class="hs-main">
+                <a class="hs-title" href="{{ home }}/duties/" aria-label="{{ 'Your duty' if d.mine else 'Duty' }}: {{ d.name }}, {{ d.starttime.strftime('%H:%M') }} to {{ d.endtime.strftime('%H:%M') }}"><i class="fa fa-hands-helping"></i> {{ 'Your duty' if d.mine else 'Duty' }}: {{ d.name }}</a>
+                <span class="hs-badge hs-when" hidden></span>
+                {% if d.description %}<div class="hs-sub">{{ d.description }}</div>{% endif %}
+            </div>
+            {% if not d.mine %}
+            <div class="hs-duties no-print"><button type="button" class="duty_button" data-dutyid="{{ d.dutyid }}">Sign up for {{ d.name }}</button></div>
+            {% endif %}
+        </li>
+        {% else %}
         {% set away = p.starttime < thisuser.arrival or p.starttime > thisuser.departure %}
         {% if p.groupname == 'absent' %}{% set state = 'absent' %}
         {% elif p.iseveryone == 1 %}{% set state = 'meal' if p.meal == 1 else 'event' %}
@@ -204,6 +250,17 @@
                 {% if p.instrumentname %}<span class="hs-instrument"><i class="fa fa-music" title="Instrument"></i> {{ p.instrumentname }}</span>{% endif %}
             </div>
             {% endif %}
+            {% set duties = periodduties.get(p.periodid) %}
+            {% if duties %}
+            <div class="hs-duties">
+                {% for d in duties if d.mine %}
+                <a href="{{ home }}/duties/"><i class="fa fa-check"></i> Your duty: {{ d.name }}{% if d.description %}<small>{{ d.description }}</small>{% endif %}</a>
+                {% endfor %}
+                {% for d in duties if not d.mine %}
+                <button type="button" class="duty_button no-print" data-dutyid="{{ d.dutyid }}" {% if d.description %}title="{{ d.description }}"{% endif %}>Sign up for {{ d.name }}</button>
+                {% endfor %}
+            </div>
+            {% endif %}
             <div class="hs-options no-print">
                 <button type="button" class="hs-more" aria-expanded="false" aria-label="Options for {{ p.periodname }}, {{ p.starttime.strftime('%H:%M') }}"><i class="fa fa-ellipsis-v"></i></button>
                 <div class="hs-menu" hidden>
@@ -230,6 +287,7 @@
                 </div>
             </div>
         </li>
+        {% endif %}
         {% else %}
         <li class="hs-notice">Nothing is scheduled on this day.</li>
         {% endfor %}

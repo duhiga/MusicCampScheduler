@@ -317,6 +317,7 @@
             {% if thisuser.isactive == 1 %}
             <li class="w3-opennav w3-left"><a href="/user/{{ thisuser.logonid }}/grouprequest/" class="w3-hover-white w3-large" style="padding:12px 8px !important;"><i class="fa fa-music"></i></a></li>
             <li class="w3-opennav w3-left"><a href="/user/{{ thisuser.logonid }}/musiclibrary/" class="w3-hover-white w3-large" style="padding:12px 8px !important;"><i class="fa fa-book"></i></a></li>
+            <li class="w3-opennav w3-left"><a href="/user/{{ thisuser.logonid }}/duties/" class="w3-hover-white w3-large" style="padding:12px 8px !important;"><i class="fa fa-hands-helping"></i></a></li>
             <li class="w3-opennav w3-left"><a href="/user/{{ thisuser.logonid }}/stats/" class="w3-hover-white w3-large" style="padding:12px 8px !important;"><i class="fa fa-chart-bar"></i></a></li>
             {% endif %}
             {% if thisuser.isannouncer == 1 %}
@@ -353,6 +354,7 @@
         {% if thisuser.isactive == 1 %}
         <a href="/user/{{ thisuser.logonid }}/grouprequest/" class="w3-hover-black"><i class="fa fa-music"></i> Request a group</a>
         <a href="/user/{{ thisuser.logonid }}/musiclibrary/" class="w3-hover-black"><i class="fa fa-book"></i> Music Library</a>
+        <a href="/user/{{ thisuser.logonid }}/duties/" class="w3-hover-black"><i class="fa fa-hands-helping"></i> Duties</a>
         {% endif %}
         <a href="/user/{{ thisuser.logonid }}/stats/" class="w3-hover-black"><i class="fa fa-chart-bar"></i> Stats</a>
         <a href="mailto:{{ supportemailaddress }}" class="w3-hover-black"><i class="fa fa-envelope"></i> Contact Support</a>

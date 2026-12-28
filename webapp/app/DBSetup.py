@@ -663,6 +663,27 @@ def getperiod(session,periodid):
         else:
             return thisperiod
 
+#A job that people sign themselves up for during a period, such as cleaning up after dinner. See duties.py
+class duty(Base):
+    __tablename__ = 'duties'
+
+    dutyid = Column(Integer, primary_key=True, unique=True)
+    periodid = Column(Integer, ForeignKey('periods.periodid', ondelete='CASCADE'), nullable=False, index=True)
+    dutyname = Column(String, nullable=False)
+    dutydescription = Column(String)
+    people = Column(Integer, nullable=False)    #how many people are needed
+    #only set if the duty has its own time. Otherwise it's at the same time as the period
+    starttime = Column(DateTime)
+    endtime = Column(DateTime)
+
+class dutyassignment(Base):
+    __tablename__ = 'dutyassignments'
+    __table_args__ = (UniqueConstraint('dutyid', 'userid'),)
+
+    dutyassignmentid = Column(Integer, primary_key=True, unique=True)
+    dutyid = Column(Integer, ForeignKey('duties.dutyid', ondelete='CASCADE'), nullable=False)
+    userid = Column(UUID, ForeignKey('users.userid', ondelete='CASCADE'), nullable=False, index=True)
+
 class announcement(Base):
     __tablename__ = 'announcements'
 
@@ -737,6 +758,25 @@ if admin is None:
 
 session.flush()
 
+#reads the duties inside a <Period> of config.xml, as a list of dictionaries with the columns of a duty. date is the day that the period is on
+def readduties(periodconfig,date):
+    duties = []
+    for d in periodconfig.get_elements('Duty'):
+        name = (d['Name'] or '').strip()
+        people = (d['People'] or '').strip()
+        if name == '' or not people.isdecimal() or int(people) < 1:
+            raise ValidationError('Every Duty in the period "%s" needs a Name, and a People of 1 or more' % periodconfig['Name'])
+        times = [None, None]
+        if d['StartTime'] or d['EndTime']:
+            try:
+                times = [datetime.datetime.combine(date.date(), datetime.datetime.strptime(d[t] or '', '%H:%M').time()) for t in ('StartTime','EndTime')]
+            except ValueError:
+                raise ValidationError('The duty "%s" needs both a StartTime and an EndTime in the format HH:mm, or neither' % name)
+            if times[1] <= times[0]:
+                raise ValidationError('The EndTime of the duty "%s" must be after its StartTime' % name)
+        duties.append({'dutyname': name, 'dutydescription': (d['Description'] or '').strip(), 'people': int(people), 'starttime': times[0], 'endtime': times[1]})
+    return duties
+
 #Database Build section. The below configures periods and groups depending on how the config.xml is configured.
 def dbbuild(configfile):
     try:
@@ -778,6 +818,7 @@ def dbbuild(configfile):
                 ThisEndTime = datetime.datetime.strptime((datetime.datetime.strftime(ThisDay, '%Y-%m-%d') + ' ' + conf.root.CampDetails.Period[x]['EndTime']),'%Y-%m-%d %H:%M')
                 ThisPeriodName = conf.root.CampDetails.Period[x]['Name']
                 ThisPeriodMeal = conf.root.CampDetails.Period[x]['Meal']
+                ThisPeriodDuties = readduties(conf.root.CampDetails.Period[x],ThisDay)
                 find_period = session.query(period).filter(period.periodname == ThisPeriodName,period.starttime == ThisStartTime,period.endtime == ThisEndTime).first()
                 #only create periods and groups if we are inside the specific camp start and end time
                 if ThisStartTime <= CampEndTime and ThisStartTime >= CampStartTime:
@@ -787,6 +828,16 @@ def dbbuild(configfile):
                         find_period = period(periodname = ThisPeriodName,starttime = ThisStartTime,endtime = ThisEndTime,meal=ThisPeriodMeal)
                         session.add(find_period)
                         log('Created period: %s at %s with meal switch set to %s' % (find_period.periodname, find_period.starttime, find_period.meal))
+                    #create this period's duties. If one already exists, only its details are updated, so nobody loses their place
+                    session.flush()
+                    for d in ThisPeriodDuties:
+                        find_duty = session.query(duty).filter(duty.periodid == find_period.periodid, duty.dutyname == d['dutyname']).first()
+                        if find_duty is None:
+                            session.add(duty(periodid = find_period.periodid, **d))
+                            log('Created duty: %s for %s people during period %s at %s' % (d['dutyname'], d['people'], find_period.periodname, find_period.starttime))
+                        else:
+                            for key, value in d.items():
+                                setattr(find_duty, key, value)
                     #check if this period has public events that need to be created
                     for x in range(0,len(conf.root.CampDetails.PublicEvent)):
                         find_event = session.query(group).filter(group.groupname == conf.root.CampDetails.PublicEvent[x]['Name'],group.periodid == find_period.periodid,group.iseveryone == 1,group.ismusical == 0).first()

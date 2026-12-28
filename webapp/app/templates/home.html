@@ -270,10 +270,7 @@
             {% set duties = periodduties.get(p.periodid) %}
             {% if duties %}
             <div class="hs-duties">
-                {% for d in duties if d.mine %}
-                <a href="{{ home }}/duties/"><i class="fa fa-check"></i> Your duty: {{ d.name }}{% if d.description %}<small>{{ d.description }}</small>{% endif %}{% if d.tasks %}<ul class="hs-tasks" aria-label="Tasks">{% for t in d.tasks %}<li>{{ t }}</li>{% endfor %}</ul>{% endif %}</a>
-                {% endfor %}
-                {% for d in duties if not d.mine %}
+                {% for d in duties %}
                 <button type="button" class="duty_button no-print" data-dutyid="{{ d.dutyid }}" {% if d.description %}title="{{ d.description }}"{% endif %}>Sign up for {{ d.name }} duty</button>
                 {% endfor %}
             </div>

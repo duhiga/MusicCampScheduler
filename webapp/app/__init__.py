@@ -23,7 +23,7 @@ from .invites import *
 from .tablefunctions import *
 from .syncLibrary import *
 from .stats import getstats
-from .duties import getduties, getdutypeople, dutyprogress, changeduties, saveduty
+from .duties import getduties, getdutypeople, agecategories, dutyprogress, changeduties, saveduty
 from io import StringIO
 import qrcode
 import base64
@@ -732,11 +732,13 @@ def dutiespage(logonid):
             session.commit()
             return jsonify(message = 'success', url = 'none')
         duties = getduties(session,thisuser,hidden=thisuser.isadmin == 1)
+        people = getdutypeople(session) if thisuser.isadmin == 1 else None
         return render_template('duties.html', \
                                 thisuser=thisuser, \
                                 duties=duties, \
                                 progress=dutyprogress(duties), \
-                                people=getdutypeople(session) if thisuser.isadmin == 1 else None, \
+                                people=people, \
+                                ages=agecategories(people) if people else [], \
                                 allperiods=session.query(period).order_by(period.starttime, period.endtime).all() if thisuser.isadmin == 1 else None, \
                                 now=datetime.datetime.now(), \
                                 campname=getconfig('Name'), favicon=getconfig('Favicon_URL'), instrumentlist=getconfig('Instruments').split(","), supportemailaddress=getconfig('SupportEmailAddress'), \

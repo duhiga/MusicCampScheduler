@@ -105,8 +105,15 @@ def getdutypeople(session):
     for s in signups(session).all():
         done[s.userid] = done.get(s.userid,0) + 1
     minimum = minimumduties()
-    return [{'userid': u.userid, 'name': ' '.join(filter(None, (u.firstname, u.lastname))), 'done': done.get(u.userid,0), 'short': done.get(u.userid,0) < minimum}
+    return [{'userid': u.userid, 'name': ' '.join(filter(None, (u.firstname, u.lastname))), 'age': (u.agecategory or '').strip() or 'Adult', 'done': done.get(u.userid,0), 'short': done.get(u.userid,0) < minimum}
             for u in session.query(user).filter(user.isactive == 1).order_by(user.firstname, user.lastname).all()]
+
+#The age categories of these people, youngest first, and whether to show them to begin with. Younger children mostly don't do duties.
+#Admins can type any category for a user, so ones that aren't known here go at the end
+def agecategories(people):
+    order = ['Kid', 'Primary School', 'High School', 'Adult']
+    found = sorted(set(p['age'] for p in people), key=lambda age: (order.index(age) if age in order else len(order), age))
+    return [{'name': age, 'shown': age not in ('Kid', 'Primary School')} for age in found]
 
 #Signs this user up for a duty, takes them off one, or moves them if both are given. Doesn't commit.
 #Raises an error without changing anything if they can't sign up, so a move never loses the duty they already had.

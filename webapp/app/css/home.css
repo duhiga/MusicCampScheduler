@@ -52,6 +52,10 @@
 .hs-pending, .hs-absent, .hs-away {background: #616161;}
 .hs-playing, .hs-pending {padding-top: 12px; padding-bottom: 12px;}
 .hs-duty {background: #ffc107; color: #000;}
+.hs-everyone:not(.hs-passed) {box-shadow: inset 0 0 0 4px #c62828;}
+.hs-instructions, .hs-duties small {white-space: pre-line;}
+.hs-tasks {margin: 5px 0 3px; padding-left: 18px; list-style: disc; font-size: 14px;}
+.hs-tasks li {margin-bottom: 2px;}
 .hs-passed, .hs-duty.hs-passed {background: #d9d9d9; color: #555;}
 .hs-now {box-shadow: inset 0 0 0 3px #000;}
 .hs-time {align-self: start; line-height: 1.35; font-variant-numeric: tabular-nums;}

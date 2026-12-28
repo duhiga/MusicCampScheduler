@@ -69,6 +69,29 @@ $(document).ready(function () {
         });
     }
 
+    //adds or changes a duty, for admins. If it doesn't work then failed is called with the reason, and nothing is refreshed so that they can fix it
+    function saveduty(duty, message, failed, done) {
+        if (saving) { return; }
+        saving = true;
+        $.ajax({
+            type: 'POST',
+            url: dutiesUrl,
+            contentType: 'application/json',
+            data: JSON.stringify({duty: duty})
+        }).always(function (result, status) {
+            if (status != 'success') {
+                saving = false;
+                failed(result.responseJSON ? result.responseJSON.message : 'That didn\'t work. Check your connection and try again.');
+                return;
+            }
+            refresh(function () {
+                saving = false;
+                show(message, 'success');
+                done($('.du-card[data-dutyid=' + result.dutyid + ']'));
+            });
+        });
+    }
+
     function has(card, userid) {
         return $(card).find('li').filter(function () { return $(this).data('userid') == userid; }).length > 0;
     }
@@ -77,6 +100,7 @@ $(document).ready(function () {
     function candrop(target) {
         if (!dragged) { return false; }
         if ($(target).hasClass('du-people')) { return !!dragged.duty; }
+        if ($(target).is('.du-hidden, .du-everyone')) { return false; }
         return dutiesAdmin ? !has(target, dragged.userid) : target.hasAttribute('data-open');
     }
 
@@ -97,6 +121,10 @@ $(document).ready(function () {
         save({remove: person.data('dutyid'), userid: person.data('userid')}, $.trim(person.find('span').text()) + ' was taken off that duty');
     }).on('click', '.du-assign', function () {
         choose($(this).closest('.du-card'));
+    }).on('click', '.du-new', function () {
+        edit(null);
+    }).on('click', '.du-edit', function () {
+        edit($(this).closest('.du-card'));
     }).on('input change', '#du-search, #du-short', filterpeople).on('dragstart', '.du-me, .du-person', function (e) {
         if (saving) { return false; }
         dragged = {duty: $(this).data('dutyid'), userid: $(this).data('userid')};
@@ -145,6 +173,95 @@ $(document).ready(function () {
         }).get());
         dialog[0].showModal();
     }
+
+    //---------- adding or changing a duty, for admins ----------
+    var editor = $('#du-editor'), editing = null;     //editing is the id of the duty, or null for a new one
+
+    function showtimes() {
+        $('#du-periodtimes').text($('#du-period option:selected').data('times') || '');
+    }
+
+    //a duty needs a number of people, unless it's for everyone
+    function showpeople() {
+        $('#du-people-label').toggle(!$('#du-allcampers').prop('checked'));
+    }
+
+    //adds a box for a task, after the given one or at the end
+    function addtask(text, after) {
+        var row = $('<li>').append($('<input type="text" aria-label="Task" autocomplete="off">').val(text),
+            $('<button type="button" class="du-removetask" aria-label="Remove this task" title="Remove this task">').html('&times;'));
+        if (after) { row.insertAfter(after); } else { editor.find('.du-tasklist ul').append(row); }
+        return row.find('input');
+    }
+
+    function edit(card) {
+        var button = card ? card.find('.du-edit') : null;
+        editing = card ? card.data('dutyid') : null;
+        $('#du-editor-title').text(card ? 'Edit ' + card.data('label') : 'New duty');
+        editor.find('.du-newonly').toggle(!card);
+        //a new duty starts on the next period, unless they already chose one for the last duty they added
+        if (card) {
+            $('#du-period').val(button.attr('data-periodid'));
+        } else if (!editor.data('chosen')) {
+            $('#du-period').val($('#du-period option[data-upcoming]').first().val() || $('#du-period option').last().val());
+        } else {
+            $('#du-period').val(editor.data('chosen'));
+        }
+        $('#du-name').val(card ? button.attr('data-name') : '');
+        $('#du-editor-description').val(card ? button.attr('data-description') : '');
+        editor.find('.du-tasklist ul').empty();
+        $.each(card ? JSON.parse(button.attr('data-tasks')) : [], function (i, task) { addtask(task); });
+        $('#du-allcampers').prop('checked', !!card && button[0].hasAttribute('data-allcampers'));
+        $('#du-people-needed').val(card ? button.attr('data-people') : '');
+        showpeople();
+        $('#du-starttime').val(card ? button.attr('data-starttime') : '');
+        $('#du-endtime').val(card ? button.attr('data-endtime') : '');
+        editor.find('.du-error').text('');
+        showtimes();
+        editor[0].showModal();
+        $('#du-name').focus();
+    }
+
+    editor.on('change', '#du-period', showtimes).on('change', '#du-allcampers', showpeople).on('click', '.du-addtask', function () {
+        addtask('').focus();
+    }).on('click', '.du-removetask', function () {
+        var row = $(this).closest('li'), next = row.next().add(row.prev()).last().find('input');
+        row.remove();
+        (next.length ? next : editor.find('.du-addtask')).focus();
+    }).on('keydown', '.du-tasklist input', function (e) {
+        //Enter starts another task, instead of saving
+        if (e.key == 'Enter' && !e.originalEvent.isComposing) {
+            e.preventDefault();
+            addtask('', $(this).closest('li')).focus();
+        }
+    }).on('submit', 'form', function (e) {
+        e.preventDefault();
+        //the browser gives an empty value for a time that is only partly filled in
+        if ($('#du-starttime')[0].validity.badInput || $('#du-endtime')[0].validity.badInput) {
+            editor.find('.du-error').text('Finish entering the times, or leave both empty.');
+            return;
+        }
+        var isnew = editing === null;
+        var duty = {name: $('#du-name').val(), description: $('#du-editor-description').val(),
+            tasks: editor.find('.du-tasklist input').map(function () { return this.value; }).get(), allcampers: $('#du-allcampers').prop('checked'), starttime: $('#du-starttime').val(), endtime: $('#du-endtime').val()};
+        if (!duty.allcampers) { duty.people = $('#du-people-needed').val(); }
+        if (isnew) {
+            duty.periodid = $('#du-period').val();
+        } else {
+            duty.dutyid = editing;
+        }
+        editor.find('.du-error').text('');
+        saveduty(duty, isnew ? 'Duty added' : 'Changes saved', function (problem) {
+            editor.find('.du-error').text(problem);
+        }, function (card) {
+            if (isnew) { editor.data('chosen', duty.periodid); }
+            editor[0].close();
+            card.closest('details').prop('open', true);
+            card.find('.du-edit').focus();
+        });
+    }).on('click', '.du-close', function () {
+        editor[0].close();
+    });
 
     dialog.on('click', '.du-close', function () {
         dialog[0].close();

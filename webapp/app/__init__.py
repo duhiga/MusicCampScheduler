@@ -23,7 +23,7 @@ from .invites import *
 from .tablefunctions import *
 from .syncLibrary import *
 from .stats import getstats
-from .duties import getduties, getdutypeople, dutyprogress, changeduties
+from .duties import getduties, getdutypeople, dutyprogress, changeduties, saveduty
 from io import StringIO
 import qrcode
 import base64
@@ -111,12 +111,17 @@ def home(logonid,inputdate='n'):
                 break
 
         #Duties are shown with their period, with a button for each one that this user can sign up for. Once they have enough duties, they
-        #aren't offered any more here. If they're signed up for a duty with its own time, it gets its own entry in the schedule at that time
+        #aren't offered any more here. If they're signed up for a duty with its own time, it gets its own entry in the schedule at that time.
+        #Duties for all campers always get their own entry, so that everyone notices them
         duties = getduties(session,thisuser)
         progress = dutyprogress(duties)
         periodduties = {}
         timeline = [(p, None) for p in schedule]
         for d in duties:
+            if d['everyone']:
+                if d['included'] and d['starttime'].date() == displaydate.date():
+                    timeline.append((None, d))
+                continue
             if not d['mine'] and not (d['canjoin'] and progress['togo']):
                 continue
             if d['mine'] and d['timed']:
@@ -685,7 +690,7 @@ def statspage(logonid):
         return errorpage(thisuser,'Failed to display page. %s' % ex)
 
 #Shows all of the duties and who is doing them. Users sign themselves up, move and remove themselves by posting the ids of the duties to add and remove.
-#Admins can do the same for anyone, by including a userid
+#Admins can do the same for anyone, by including a userid. They can also add and change the duties themselves, by posting a duty. See saveduty
 @app.route('/user/<logonid>/duties/', methods=['GET', 'POST'])
 def dutiespage(logonid):
 
@@ -698,6 +703,13 @@ def dutiespage(logonid):
 
     try:
         if request.method == 'POST':
+            if request.json.get('duty'):
+                if thisuser.isadmin != 1:
+                    raise ValidationError('Only admins can change duties.')
+                saved = saveduty(session, request.json['duty'])
+                dutyid = saved.dutyid
+                session.commit()
+                return jsonify(message = 'success', url = 'none', dutyid = dutyid)
             add, remove = request.json.get('add'), request.json.get('remove')
             target, allocating = thisuser, False
             if request.json.get('userid'):
@@ -708,12 +720,14 @@ def dutiespage(logonid):
                             allocating=allocating, confirmed=bool(request.json.get('confirmed')))
             session.commit()
             return jsonify(message = 'success', url = 'none')
-        duties = getduties(session,thisuser)
+        duties = getduties(session,thisuser,hidden=thisuser.isadmin == 1)
         return render_template('duties.html', \
                                 thisuser=thisuser, \
                                 duties=duties, \
                                 progress=dutyprogress(duties), \
                                 people=getdutypeople(session) if thisuser.isadmin == 1 else None, \
+                                allperiods=session.query(period).order_by(period.starttime, period.endtime).all() if thisuser.isadmin == 1 else None, \
+                                now=datetime.datetime.now(), \
                                 campname=getconfig('Name'), favicon=getconfig('Favicon_URL'), instrumentlist=getconfig('Instruments').split(","), supportemailaddress=getconfig('SupportEmailAddress'), \
                                 )
     except Exception as ex:

@@ -109,6 +109,25 @@ Dozzle only listens on `127.0.0.1:9999` on the server, so you reach it through a
 6. Log in to an admin user's dashboard (not the Administrator user, which can only do database setup and nothing else) and check that all the periods and configuration uploaded successfully. Using the site as an admin is fairly intuitive: create groups from scratch using the homepage "+Full Group" button, or go to the group scheduling page to automate scheduling for all user requests.
 7. Go back to the useradmin page and tick everyone's box using the very top checkbox. Send email invites and you should be all set. If you do this a few days before camp starts, it gives everyone a chance to upload any extra music they are bringing and make a few group requests, so you can schedule day 1.
 
+## Previous camps on the stats page
+
+The Stats page includes previous camps if their databases are still on the same Postgres server. List them in `.env`, separated by commas:
+
+```
+HistoryDatabases=camp_2025,camp_2026
+```
+
+Before setting up a new camp, keep the last one by copying its database, for example to `camp_2027` (stop `web1` first, as Postgres can't copy a database that is in use):
+
+```bash
+docker compose stop web1
+docker compose exec postgres createdb -U <POSTGRES_USER> --maintenance-db=template1 -T <POSTGRES_DB> camp_2027
+```
+
+Add the name to `HistoryDatabases`, then run `docker compose up -d`, which restarts the app with the new setting. These databases are only ever read. Any that can't be read are left out of the page and noted in the logs.
+
+People are matched between years by first and last name, so someone who is entered under a different name one year won't see that year. Music is matched by name too: if the same piece shows up twice under different names, add a line for it to `WORKS` in `webapp/app/musicnames.py`.
+
 ## Maintenance
 
 - **Update the app:** `git pull && docker compose up -d --build`

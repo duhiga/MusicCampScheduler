@@ -1,0 +1,24 @@
+{% extends "layout.html" %}
+{% block title %}Stats - {{ campname }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Abril+Fatface&display=swap">
+<link rel="stylesheet" href="/css/stats.css">
+{% endblock %}
+{% block breadcrumbs %}
+<li class="w3-hide-small"><a href="#" class="w3-hover-white">Stats</a></li>
+{% endblock %}
+{% block content %}
+<div class="st" id="stats">
+    <div class="st-bar no-print">
+        <div class="st-views" id="st-views" role="group" aria-label="Dashboard"></div>
+        <div class="st-years" id="st-years" role="group" aria-label="Year"></div>
+    </div>
+    <div id="st-content"><noscript>This page needs JavaScript.</noscript></div>
+    <div class="st-tip" id="st-tip" role="tooltip"></div>
+    <dialog class="st-dialog" id="st-dialog" aria-labelledby="st-dialog-title"></dialog>
+</div>
+<script type="application/json" id="st-data">{{ stats|tojson }}</script>
+<script>var statsHome = '/user/{{ thisuser.logonid }}/';</script>
+<script src="/js/musicglyphs.js"></script>
+<script src="/js/stats.js"></script>
+{% endblock %}

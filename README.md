@@ -129,10 +129,11 @@ To add duties, or change their descriptions, times or how many people they need,
 Some more things you can put on a `Duty`:
 
 - `AllCampers="1"` for a duty that everyone does. It is highlighted on the schedule of everyone who is at camp then, nobody signs up for it, and it doesn't count towards `MinimumDuties`. It doesn't need `People`.
+- `AllDay="1"` for a duty that goes on all day, instead of a `StartTime` and `EndTime`. It is at the top of the schedule of whoever does it, with a bar down the side of the rest of that day. It can go in any period that is on every day it's needed.
 - `Date="2027-01-05"` for a duty on one day only. If there is another duty with the same name in that period, this replaces it on that day. Use `People="0"` to hide a duty on that day.
 - `<Task>Sweep the floor</Task>` inside the `Duty`, once for each thing that has to be done. They are shown as a list under the description.
 
-Admins can also do this for a single day on the Duties page: add a duty, change its name, description, tasks and times, make it for all campers, or change how many people it needs. Set the number to 0 if a duty isn't needed that day, for example on the last day of camp. It is then hidden from everyone except admins, and doesn't count towards the duties of anyone who had signed up for it. Duties that were added or changed on the website are left alone when you upload `config.xml`.
+Admins can also do this for a single day on the Duties page: add a duty, change its name, description, tasks and times, make it all day or for all campers, or change how many people it needs. Set the number to 0 if a duty isn't needed that day, for example on the last day of camp. It is then hidden from everyone except admins, and doesn't count towards the duties of anyone who had signed up for it. Duties that were added or changed on the website are left alone when you upload `config.xml`.
 
 ## Previous camps on the stats page
 

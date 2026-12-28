@@ -674,6 +674,7 @@ class duty(Base):
     tasks = Column(Text)    #JSON list of the things to do, as strings
     people = Column(Integer, nullable=False)    #how many people are needed. If it's 0, only admins can see the duty, unless it's for all campers
     allcampers = Column(Integer, default=0, server_default='0')     #1 if everyone does it, so nobody signs up and it's on everyone's schedule
+    allday = Column(Integer, default=0, server_default='0')     #1 if it goes on all day, so it has no times. The period only says which day it's on
     #only set if the duty has its own time. Otherwise it's at the same time as the period
     starttime = Column(DateTime)
     endtime = Column(DateTime)
@@ -745,6 +746,9 @@ try:
     if 'tasks' not in [c['name'] for c in sqlalchemy.inspect(engine).get_columns('duties')]:
         engine.execute('ALTER TABLE duties ADD COLUMN IF NOT EXISTS tasks TEXT')
         log('Added the tasks column to the duties table')
+    if 'allday' not in [c['name'] for c in sqlalchemy.inspect(engine).get_columns('duties')]:
+        engine.execute('ALTER TABLE duties ADD COLUMN IF NOT EXISTS allday INTEGER DEFAULT 0')
+        log('Added the allday column to the duties table')
     log('Sucessfully synchronised database schema')
 except Exception as ex:
         log('Failed to synchronise database schema with exception: %s.' % ex)
@@ -791,7 +795,10 @@ def readduties(periodconfig,date):
                 raise ValidationError('The Date of the duty "%s" must be in the format YYYY-MM-DD' % name)
             if onlydate != date.date():
                 continue
+        allday = 1 if (d['AllDay'] or '').strip() == '1' else 0
         times = [None, None]
+        if allday and (d['StartTime'] or d['EndTime']):
+            raise ValidationError('The duty "%s" is AllDay, so it can\'t have a StartTime or EndTime' % name)
         if d['StartTime'] or d['EndTime']:
             try:
                 times = [datetime.datetime.combine(date.date(), datetime.datetime.strptime(d[t] or '', '%H:%M').time()) for t in ('StartTime','EndTime')]
@@ -801,7 +808,7 @@ def readduties(periodconfig,date):
                 raise ValidationError('The EndTime of the duty "%s" must be after its StartTime' % name)
         (thisday if d['Date'] else everyday)[name] = {'dutyname': name, 'dutydescription': (d['Description'] or '').strip(),
             'tasks': json.dumps([t.cdata.strip() for t in d.get_elements('Task') if t.cdata.strip()]),
-            'people': int(people), 'allcampers': allcampers, 'starttime': times[0], 'endtime': times[1]}
+            'people': int(people), 'allcampers': allcampers, 'allday': allday, 'starttime': times[0], 'endtime': times[1]}
     return list({**everyday, **thisday}.values())
 
 #Database Build section. The below configures periods and groups depending on how the config.xml is configured.

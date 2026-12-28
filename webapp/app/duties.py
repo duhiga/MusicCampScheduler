@@ -42,17 +42,25 @@ def getduties(session, thisuser, hidden=False):
     duties = []
     for d, p in session.query(duty, period).join(period, period.periodid == duty.periodid).filter(or_(duty.people >= (0 if hidden else 1), duty.allcampers == 1)).order_by(
             func.coalesce(duty.starttime, period.starttime), period.starttime, duty.dutyid).all():
-        starttime = d.starttime or p.starttime
+        allday = d.allday == 1
+        if allday:
+            starttime = datetime.datetime.combine(p.starttime.date(), datetime.time())
+            endtime = starttime + datetime.timedelta(days=1)
+            #on the duties page, these go in a section of their own at the top of the day
+            section = {'periodid': -starttime.toordinal(), 'periodname': 'All day', 'starttime': starttime, 'allday': True}
+        else:
+            starttime, endtime, section = d.starttime or p.starttime, d.endtime or p.endtime, p
+        past = (endtime if allday else starttime) <= now    #people can still join in while an all day duty is going
         signedup = people.get(d.dutyid,[])
         mine = d.people > 0 and any(s.userid == thisuser.userid for s in signedup)
         everyone = d.allcampers == 1
         problems = [problem for problem, applies in (
             ('everyone', everyone),
             ('mine', mine),
-            ('past', starttime <= now),
+            ('past', past),
             ('inactive', thisuser.isactive != 1),
             ('away', not thisuser.arrival <= p.starttime <= thisuser.departure),
-            ('absent', p.periodid in absent),
+            ('absent', p.periodid in absent and not allday),
             ('full', len(signedup) >= d.people)
         ) if applies]
         duties.append({
@@ -66,17 +74,19 @@ def getduties(session, thisuser, hidden=False):
             #whether this user has to do it with everyone else
             'included': everyone and not any(p in problems for p in ('inactive', 'away', 'absent')),
             'period': p,
+            'section': section,
+            'allday': allday,
             'starttime': starttime,
-            'endtime': d.endtime or p.endtime,
-            'timed': d.starttime is not None,   #whether it has its own time
+            'endtime': endtime,
+            'timed': d.starttime is not None and not allday,   #whether it has its own time
             'signedup': signedup,
             'mine': mine,
-            'past': starttime <= now,
+            'past': past,
             'canjoin': not problems,
             'problems': problems,   #why this user can't sign up, see PROBLEMS
             'reason': PROBLEMS[problems[0]][0] if problems else None
         })
-    return duties
+    return sorted(duties, key=lambda d: d['starttime'])
 
 #Sums up how this user is going, for the counter on the duties page and the reminder on the home page
 def dutyprogress(duties):
@@ -132,7 +142,7 @@ def changeduties(session, thisuser, add=None, remove=None, allocating=False, con
     session.flush()
 
 #Lets an admin add a duty or change one. Doesn't commit. content has a dutyid, or a periodid for a new duty, and whichever of
-#name, description, tasks, people, allcampers, starttime and endtime are to be changed. tasks is a list of strings. The times are HH:MM, or both empty for the same time as the period
+#name, description, tasks, people, allcampers, allday, starttime and endtime are to be changed. tasks is a list of strings. The times are HH:MM, or both empty for the same time as the period
 def saveduty(session, content):
     if content.get('dutyid'):
         thisduty = session.query(duty).filter(duty.dutyid == int(content['dutyid'])).with_for_update().first()
@@ -170,7 +180,11 @@ def saveduty(session, content):
         if not (people.isascii() and people.isdecimal()) or int(people) > 1000:
             raise ValidationError('Enter how many people are needed, from 0 to 1000.')
         thisduty.people = int(people)
-    if 'starttime' in content or 'endtime' in content:
+    if 'allday' in content:
+        thisduty.allday = 1 if content['allday'] else 0
+    if thisduty.allday:
+        thisduty.starttime = thisduty.endtime = None
+    elif 'starttime' in content or 'endtime' in content:
         times = [str(content.get(key) or '').strip() for key in ('starttime', 'endtime')]
         if not any(times):
             thisduty.starttime = thisduty.endtime = None

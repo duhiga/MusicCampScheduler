@@ -112,19 +112,28 @@ def home(logonid,inputdate='n'):
 
         #Duties are shown with their period, with a button for each one that this user can sign up for. Once they have enough duties, they
         #aren't offered any more here. If they're signed up for a duty with its own time, it gets its own entry in the schedule at that time.
-        #Duties for all campers always get their own entry, so that everyone notices them
+        #Duties for all campers always get their own entry, so that everyone notices them.
+        #All day duties don't have a time. They go at the top, with a bar down the side of everything else,
+        #and so do the buttons to sign up for them
         duties = getduties(session,thisuser)
         progress = dutyprogress(duties)
         periodduties = {}
         timeline = [(p, None) for p in schedule]
+        alldayduties, alldayoffers = [], []
         for d in duties:
             if d['everyone']:
                 if d['included'] and d['starttime'].date() == displaydate.date():
-                    timeline.append((None, d))
+                    if d['allday']:
+                        alldayduties.append(d)
+                    else:
+                        timeline.append((None, d))
                 continue
             if not d['mine'] and not (d['canjoin'] and progress['togo']):
                 continue
-            if d['mine'] and d['timed']:
+            if d['allday']:
+                if d['starttime'].date() == displaydate.date():
+                    (alldayduties if d['mine'] else alldayoffers).append(d)
+            elif d['mine'] and d['timed']:
                 if d['starttime'].date() == displaydate.date():
                     timeline.append((None, d))
             else:
@@ -143,6 +152,8 @@ def home(logonid,inputdate='n'):
                             unscheduled=unscheduled, \
                             periodduties=periodduties, \
                             timeline=timeline, \
+                            alldayduties=alldayduties, \
+                            alldayoffers=alldayoffers, \
                             dutyprogress=progress, \
                             )
 

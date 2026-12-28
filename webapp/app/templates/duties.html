@@ -9,12 +9,12 @@
 {% block breadcrumbs %}
 <li class="w3-hide-small"><a href="#" class="w3-hover-white">Duties</a></li>
 {% endblock %}
-{% macro when(p) %}{{ p.starttime.strftime('%a') }} {{ p.starttime.day }} {{ p.starttime.strftime('%b, %H:%M') }} to {{ p.endtime.strftime('%H:%M') }}{% endmacro %}
+{% macro when(p) %}{{ p.starttime.strftime('%a') }} {{ p.starttime.day }} {{ p.starttime.strftime('%b') }}, {% if p.allday %}all day{% else %}{{ p.starttime.strftime('%H:%M') }} to {{ p.endtime.strftime('%H:%M') }}{% endif %}{% endmacro %}
 {% macro periods(list) %}
-{% for period, items in list|groupby('period.periodid')|sort(attribute='1.0.period.starttime') %}
-{% set p = items[0].period %}
+{% for period, items in list|groupby('section.periodid')|sort(attribute='1.0.section.starttime') %}
+{% set p = items[0].section %}
 <section class="du-period">
-    <h3>{{ p.periodname }}<small>{{ when(p) }}</small></h3>
+    <h3>{{ p.periodname }}<small>{% if p.allday %}{{ p.starttime.strftime('%a') }} {{ p.starttime.day }} {{ p.starttime.strftime('%b') }}{% else %}{{ when(p) }}{% endif %}</small></h3>
     <div class="du-cards">
         {% for d in items %}
         <div class="du-card {% if d.mine %}du-mine{% endif %} {% if d.hidden %}du-hidden{% endif %} {% if d.everyone %}du-everyone{% endif %}" data-dutyid="{{ d.dutyid }}" {% if d.canjoin %}data-open{% endif %} {% if d.signedup|length >= d.people and not d.everyone %}data-full{% endif %} data-label="{{ d.name }}, {{ when(d) }}">
@@ -54,7 +54,7 @@
             {% if admin %}
             <div class="du-tools">
                 {% if not d.hidden and not d.everyone %}<button type="button" class="du-assign" data-dutyid="{{ d.dutyid }}" aria-label="Add someone to {{ d.name }}, {{ when(d) }}">Add someone</button>{% endif %}
-                <button type="button" class="du-edit" data-people="{{ d.people }}" data-name="{{ d.name }}" data-description="{{ d.description or '' }}" data-tasks="{{ d.tasks|tojson|forceescape }}" {% if d.everyone %}data-allcampers{% endif %} data-periodid="{{ d.period.periodid }}" data-starttime="{{ d.starttime.strftime('%H:%M') if d.timed }}" data-endtime="{{ d.endtime.strftime('%H:%M') if d.timed }}" aria-label="Edit {{ d.name }}, {{ when(d) }}">Edit</button>
+                <button type="button" class="du-edit" data-people="{{ d.people }}" data-name="{{ d.name }}" data-description="{{ d.description or '' }}" data-tasks="{{ d.tasks|tojson|forceescape }}" {% if d.everyone %}data-allcampers{% endif %} {% if d.allday %}data-allday{% endif %} data-periodid="{{ d.period.periodid }}" data-starttime="{{ d.starttime.strftime('%H:%M') if d.timed }}" data-endtime="{{ d.endtime.strftime('%H:%M') if d.timed }}" aria-label="Edit {{ d.name }}, {{ when(d) }}">Edit</button>
             </div>
             {% endif %}
         </div>
@@ -147,11 +147,12 @@
         </fieldset>
         <label><input type="checkbox" id="du-allcampers"> All campers. Everyone does it, so it's on everyone's schedule and nobody signs up</label>
         <label id="du-people-label">People needed (0 hides it from everyone except admins) <input type="text" inputmode="numeric" maxlength="4" id="du-people-needed" autocomplete="off"></label>
+        <label><input type="checkbox" id="du-allday"> All day. It has no times, and goes at the top of people's schedules</label>
         <div class="du-times">
             <label>Start time <input type="time" id="du-starttime"></label>
             <label>End time <input type="time" id="du-endtime"></label>
         </div>
-        <p>Leave both times empty to use the period's times (<span id="du-periodtimes"></span>).</p>
+        <p class="du-timeshint">Leave both times empty to use the period's times (<span id="du-periodtimes"></span>).</p>
         <p class="du-error" role="alert"></p>
         <button type="submit" class="du-save">Save</button>
         <button type="button" class="du-close">Cancel</button>

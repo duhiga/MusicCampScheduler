@@ -110,7 +110,7 @@
             var now = Date.now() / 1000;
             var next = null;
             var progress = 0;
-            var rows = $('.hs-row');
+            var rows = $('.hs-list .hs-row');
             rows.each(function () {
                 var start = $(this).data('start');
                 var end = $(this).data('end');
@@ -193,18 +193,40 @@
     {% set live = schedule and date.date() == today.date() %}
     <div class="hs-day {% if live %}hs-live{% endif %}">
     {% if live %}<div class="hs-progress no-print" aria-hidden="true"><div></div></div>{% endif %}
-    <ul class="hs-list">
-        {% for p, d in timeline %}
-        {% if d %}
-        {% set label = 'All campers' if d.everyone else 'Your duty' %}
-        <li class="hs-row hs-duty {% if d.everyone %}hs-everyone{% endif %}" data-start="{{ d.starttime.timestamp()|int }}" data-end="{{ d.endtime.timestamp()|int }}">
-            <a class="hs-time" href="{{ home }}/duties/" tabindex="-1" aria-hidden="true"><b>{{ d.starttime.strftime('%H:%M') }}</b><span>{{ d.endtime.strftime('%H:%M') }}</span></a>
+    {% macro dutyinfo(d, when) %}
+            {% set label = 'All campers' if d.everyone else 'Your duty' %}
             <div class="hs-main">
-                <a class="hs-title" href="{{ home }}/duties/" aria-label="{{ label }}: {{ d.name }}, {{ d.starttime.strftime('%H:%M') }} to {{ d.endtime.strftime('%H:%M') }}"><i class="fa {{ 'fa-users' if d.everyone else 'fa-hands-helping' }}"></i> {{ label }}: {{ d.name }}</a>
+                <a class="hs-title" href="{{ home }}/duties/" aria-label="{{ label }}: {{ d.name }}, {{ when }}"><i class="fa {{ 'fa-users' if d.everyone else 'fa-hands-helping' }}"></i> {{ label }}: {{ d.name }}</a>
                 <span class="hs-badge hs-when" hidden></span>
                 {% if d.description %}<div class="hs-sub hs-instructions">{{ d.description }}</div>{% endif %}
                 {% if d.tasks %}<ul class="hs-tasks" aria-label="Tasks">{% for t in d.tasks %}<li>{{ t }}</li>{% endfor %}</ul>{% endif %}
             </div>
+    {% endmacro %}
+    {% if alldayoffers %}
+    <div class="hs-row hs-offers no-print">
+        <div class="hs-time"><b>All day</b></div>
+        <div class="hs-duties">
+            {% for d in alldayoffers %}
+            <button type="button" class="duty_button" data-dutyid="{{ d.dutyid }}" {% if d.description %}title="{{ d.description }}"{% endif %}>Sign up for {{ d.name }} duty</button>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+    <!-- each all day duty wraps everything after it, so that its bar goes down the side of the whole day -->
+    {% for d in alldayduties %}
+    <div class="hs-allday {% if d.everyone %}hs-allday-everyone{% endif %}">
+        <div class="hs-row hs-duty">
+            <a class="hs-time" href="{{ home }}/duties/" tabindex="-1" aria-hidden="true"><b>All day</b></a>
+            {{ dutyinfo(d, 'all day') }}
+        </div>
+        <div class="hs-under">
+    {% endfor %}
+    <ul class="hs-list">
+        {% for p, d in timeline %}
+        {% if d %}
+        <li class="hs-row hs-duty {% if d.everyone %}hs-everyone{% endif %}" data-start="{{ d.starttime.timestamp()|int }}" data-end="{{ d.endtime.timestamp()|int }}">
+            <a class="hs-time" href="{{ home }}/duties/" tabindex="-1" aria-hidden="true"><b>{{ d.starttime.strftime('%H:%M') }}</b><span>{{ d.endtime.strftime('%H:%M') }}</span></a>
+            {{ dutyinfo(d, d.starttime.strftime('%H:%M') ~ ' to ' ~ d.endtime.strftime('%H:%M')) }}
         </li>
         {% else %}
         {% set away = p.starttime < thisuser.arrival or p.starttime > thisuser.departure %}
@@ -287,6 +309,7 @@
         <li class="hs-notice">Nothing is scheduled on this day.</li>
         {% endfor %}
     </ul>
+    {% for d in alldayduties %}</div></div>{% endfor %}
     </div>
     <div class="hs-updated">Updated {{ now.strftime('%H:%M') }}</div>
 </div>

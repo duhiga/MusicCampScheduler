@@ -186,3 +186,12 @@
     .hs-facts .hs-instrument {grid-column: 2;}
     .hs-options {grid-column: 4; align-self: center;}
 }
+
+/* an all day duty is a row at the top, with a bar from it down the side of the rest of the day. If there are two, their bars are side by side */
+.hs-allday {border-left: 10px solid #ffc107;}
+.hs-allday-everyone {border-color: #c62828;}
+.hs-allday > .hs-row {padding-left: 2px;}
+.hs-allday > .hs-row .hs-time::after {width: 58px;}
+.hs-under {padding: 3px 0 0 3px;}
+.hs-offers {margin-bottom: 3px; background: #424242;}
+.hs-offers .hs-time::after {content: none;}     /* the time isn't a link here */

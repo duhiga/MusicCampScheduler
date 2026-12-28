@@ -186,6 +186,10 @@ $(document).ready(function () {
         $('#du-people-label').toggle(!$('#du-allcampers').prop('checked'));
     }
 
+    function showtimeboxes() {
+        editor.find('.du-times, .du-timeshint').toggle(!$('#du-allday').prop('checked'));
+    }
+
     //adds a box for a task, after the given one or at the end
     function addtask(text, after) {
         var row = $('<li>').append($('<input type="text" aria-label="Task" autocomplete="off">').val(text),
@@ -212,6 +216,8 @@ $(document).ready(function () {
         editor.find('.du-tasklist ul').empty();
         $.each(card ? JSON.parse(button.attr('data-tasks')) : [], function (i, task) { addtask(task); });
         $('#du-allcampers').prop('checked', !!card && button[0].hasAttribute('data-allcampers'));
+        $('#du-allday').prop('checked', !!card && button[0].hasAttribute('data-allday'));
+        showtimeboxes();
         $('#du-people-needed').val(card ? button.attr('data-people') : '');
         showpeople();
         $('#du-starttime').val(card ? button.attr('data-starttime') : '');
@@ -222,7 +228,7 @@ $(document).ready(function () {
         $('#du-name').focus();
     }
 
-    editor.on('change', '#du-period', showtimes).on('change', '#du-allcampers', showpeople).on('click', '.du-addtask', function () {
+    editor.on('change', '#du-period', showtimes).on('change', '#du-allcampers', showpeople).on('change', '#du-allday', showtimeboxes).on('click', '.du-addtask', function () {
         addtask('').focus();
     }).on('click', '.du-removetask', function () {
         var row = $(this).closest('li'), next = row.next().add(row.prev()).last().find('input');
@@ -237,13 +243,14 @@ $(document).ready(function () {
     }).on('submit', 'form', function (e) {
         e.preventDefault();
         //the browser gives an empty value for a time that is only partly filled in
-        if ($('#du-starttime')[0].validity.badInput || $('#du-endtime')[0].validity.badInput) {
+        var allday = $('#du-allday').prop('checked');
+        if (!allday && ($('#du-starttime')[0].validity.badInput || $('#du-endtime')[0].validity.badInput)) {
             editor.find('.du-error').text('Finish entering the times, or leave both empty.');
             return;
         }
         var isnew = editing === null;
         var duty = {name: $('#du-name').val(), description: $('#du-editor-description').val(),
-            tasks: editor.find('.du-tasklist input').map(function () { return this.value; }).get(), allcampers: $('#du-allcampers').prop('checked'), starttime: $('#du-starttime').val(), endtime: $('#du-endtime').val()};
+            tasks: editor.find('.du-tasklist input').map(function () { return this.value; }).get(), allcampers: $('#du-allcampers').prop('checked'), allday: allday, starttime: $('#du-starttime').val(), endtime: $('#du-endtime').val()};
         if (!duty.allcampers) { duty.people = $('#du-people-needed').val(); }
         if (isnew) {
             duty.periodid = $('#du-period').val();

@@ -851,15 +851,10 @@ def musicdetails(logonid,musicid):
         if thismusic is None:
             
             return errorpage(thisuser,'The music you selected does not exist in the database.')
-        thisuserinstruments = session.query(instrument).filter(instrument.userid == thisuser.userid, instrument.isactive == 1).all()
-        canplay = False
-        for i in thisuserinstruments:
-            for j in getconfig('Instruments').split(","):
-                if i.instrumentname == j and getattr(thismusic,j) > 0:
-                    canplay = True
-                    break
-            if canplay == True:
-                break
+        #who the request button is for: this user if they can play it, or else the first person in the family they lead who can. Nobody if it's None
+        def canplay(person):
+            return any(getattr(thismusic,i.instrumentname,0) or 0 for i in session.query(instrument).filter(instrument.userid == person.userid, instrument.isactive == 1).all())
+        requestfor = next((p for p in [thisuser] + getfamily(session,thisuser)[1:] if canplay(p)), None)
         grouptemplates = session.query(grouptemplate).filter(grouptemplate.size == 'S').all()
         playcount = session.query(group).filter(group.musicid == thismusic.musicid).count()
         grouphistory = session.query(group.groupname, group.status, group.groupid, period.starttime
@@ -871,7 +866,7 @@ def musicdetails(logonid,musicid):
                                 now=datetime.datetime.now(), \
                                 thismusic=thismusic, \
                                 grouptemplates=grouptemplates, \
-                                canplay=canplay, \
+                                requestfor=requestfor, \
                                 campname=getconfig('Name'), favicon=getconfig('Favicon_URL'), instrumentlist=getconfig('Instruments').split(","), supportemailaddress=getconfig('SupportEmailAddress'), \
                                 playcount=playcount, \
                                 grouphistory=grouphistory
@@ -964,6 +959,7 @@ def newmusic(logonid):
 #Handles the group request page. If a user visits the page, it gives them a form to create a new group request. Pressing submit 
 #sends a post containing configuration data. Their group request is queued until an adminsitrator approves it and assigns it to 
 #a period.
+#Family leaders can request a group for someone in their family, by adding their userid as member. It counts towards that person's requests, not the leader's.
 @app.route('/user/<logonid>/grouprequest/', methods=['GET', 'POST'])
 def grouprequest(logonid,periodid=None,musicid=None):
     
@@ -980,15 +976,32 @@ def grouprequest(logonid,periodid=None,musicid=None):
         today = datetime.datetime.combine(datetime.date.today(), datetime.time.min) #get today's date
         intwodays = today + datetime.timedelta(days=2)
         now = datetime.datetime.now() #get the time now
+        #person is who the request is for. Conductors make groups as themselves
+        family = getfamily(session,thisuser) if periodid is None else []
+        person = getfamilymember(session,thisuser,request.args.get('member')) if periodid is None else thisuser
+        me = person is thisuser
+        name = person.firstname or 'This person'
+        if request.method == 'POST' and periodid is None:
+            #lock them while their requests are counted, as a leader could be requesting a group for them at the same time as they do it themselves.
+            #key_share lets other people save groups that they're in while we have the lock, which avoids deadlocks
+            session.query(user).filter(user.userid == person.userid).populate_existing().with_for_update(key_share=True).one()
+
+        #tells the user why this person can't request a group. Leaders still get the tabs, so that they can choose someone else
+        def refuse(message):
+            if request.method == 'POST':
+                session.rollback()
+                return jsonify(message = message, url = 'none')
+            return renderadminpage('errorpage.html', thisuser, errormessage=message, family=family, person=person)
+
         #if this camper is inactive, has not arrived at camp yet, or is departing before the end of tomorrow
-        if (thisuser.isactive != 1) and periodid is None:
-            
-            return errorpage(thisuser,'Your account is currently set to inactive. Inactive users cannot request groups. Is this is a mistake, contact your administrator.')
-        if (thisuser.departure < intwodays) and periodid is None:
-            
-            return errorpage(thisuser,"You are set to depart camp in less than one days' time, so you cannot request a group. If this is incorrect, contact your administrator.")
-        #find the instruments this user plays
-        thisuserinstruments = session.query(instrument).filter(instrument.userid == thisuser.userid, instrument.isactive == 1).all()
+        if (person.isactive != 1) and periodid is None:
+            return refuse('Your account is currently set to inactive. Inactive users cannot request groups. Is this is a mistake, contact your administrator.' if me else
+                '%s\'s account is currently set to inactive. Inactive users cannot request groups. If this is a mistake, contact your administrator.' % name)
+        if (person.departure < intwodays) and periodid is None:
+            return refuse("You are set to depart camp in less than one days' time, so you cannot request a group. If this is incorrect, contact your administrator." if me else
+                "%s is set to depart camp in less than one day's time, so you cannot request a group for them. If this is incorrect, contact your administrator." % name)
+        #find the instruments this person plays
+        thisuserinstruments = session.query(instrument).filter(instrument.userid == person.userid, instrument.isactive == 1).all()
         thisuserinstruments_serialized = [i.serialize for i in thisuserinstruments]
 
         #check if this user is really allowed to conduct and actually requested a conductorpage for a specific period
@@ -997,30 +1010,36 @@ def grouprequest(logonid,periodid=None,musicid=None):
             thisperiod = session.query(period).filter(period.periodid == periodid).first()
             if thisperiod is None:
                 return ('Did not find period in database. Something has gone wrong.')
-        elif thisuserinstruments is None:
-            
-            return errorpage(thisuser,'Failed to display page. %s' % ex)
+        elif not thisuserinstruments:
+            return refuse('%s any active instruments, so %s can\'t request a group. If this is incorrect, contact your administrator.' % (('You don\'t have', 'you') if me else ('%s doesn\'t have' % name, 'they')))
         else:
             conductorpage = False
             thisperiod = None
 
         #if this user isn't a conductor and/or they didn't request the conductor page and they've already surpassed their group-per-day limit, deny them.
         if conductorpage == False:
-            if thisuser.grouprequestcount == 0 or thisuser.grouprequestcount == None or thisuser.grouprequestcount == '':
-                thisuser.grouprequestcount = 0
-            debuglog('GROUPREQUEST: User has requested %s groups' % thisuser.grouprequestcount)
+            if person.grouprequestcount == 0 or person.grouprequestcount == None or person.grouprequestcount == '':
+                person.grouprequestcount = 0
+            debuglog('GROUPREQUEST: User has requested %s groups' % person.grouprequestcount)
             debuglog('GROUPREQUEST: Maximum allowance is %s plus an extra %s per day' % (getconfig('BonusGroupRequests'), getconfig('DailyGroupRequestLimit')))
-            debuglog('GROUPREQUEST: User arrived at camp at %s.' % thisuser.arrival)
-            if (now - thisuser.arrival).days < 0:
+            debuglog('GROUPREQUEST: User arrived at camp at %s.' % person.arrival)
+            if (now - person.arrival).days < 0:
                 allowedRequests = float(getconfig('BonusGroupRequests'))
             else:
-                allowedRequests = float((now - thisuser.arrival).days + 2) * float(getconfig('DailyGroupRequestLimit')) + float(getconfig('BonusGroupRequests'))
+                allowedRequests = float((now - person.arrival).days + 2) * float(getconfig('DailyGroupRequestLimit')) + float(getconfig('BonusGroupRequests'))
             debuglog('GROUPREQUEST: User is allowed total %s requests.' % (allowedRequests))
-            if thisuser.grouprequestcount >= allowedRequests:
+            if person.grouprequestcount >= allowedRequests:
                 debuglog('GROUPREQUEST: This user is denied access to request another group.')
-                
-                return errorpage(thisuser,"You have requested %s groups throughout the camp, and you're allowed %s per day (as well as %s welcome bonus requests!). You've reached your limit for today. Come back tomorrow!" % \
-                    (thisuser.grouprequestcount, getconfig('DailyGroupRequestLimit'), getconfig('BonusGroupRequests')))
+                return refuse("%s requested %s groups throughout the camp, and %s allowed %s per day (as well as %s welcome bonus requests!). %s reached %s limit for today. Come back tomorrow!" % \
+                    ('You have' if me else name + ' has', person.grouprequestcount, "you're" if me else "they're", getconfig('DailyGroupRequestLimit'), getconfig('BonusGroupRequests'),
+                    "You've" if me else "They've", 'your' if me else 'their'))
+            requestsleft = math.ceil(allowedRequests - person.grouprequestcount)
+        else:
+            requestsleft = None
+
+        #a leader's request always has the person it's for in it, as it's in their name
+        if request.method == 'POST' and not me and not any(p['userid'] == person.userid for p in request.json['objects']):
+            raise ValidationError('%s has to be in the group.' % name)
         
         #The below runs when a user visits the grouprequest page
         if request.method == 'GET':
@@ -1033,14 +1052,16 @@ def grouprequest(logonid,periodid=None,musicid=None):
                 musics = session.query(music).filter(~music.musicid.in_(musics_used_query), music.isactive == 1).all()
             else: 
                 locations = None
-                musics = session.query(music).filter(or_(*[(getattr(music,getattr(i,'instrumentname')) > 0) for i in session.query(instrument.instrumentname).filter(instrument.userid == thisuser.userid, instrument.isactive == 1)]), music.isactive == 1).all()
+                musics = session.query(music).filter(or_(*[(getattr(music,getattr(i,'instrumentname')) > 0) for i in session.query(instrument.instrumentname).filter(instrument.userid == person.userid, instrument.isactive == 1)]), music.isactive == 1).all()
         
             musics_serialized = [i.serialize for i in musics]
             #checks if the requested music exists and sets it up for the page
             if musicid is not None:
                 requestedmusic = session.query(music).filter(music.musicid == musicid).first()
                 if requestedmusic is None:
-                    return errorpage(thisuser,"You have requested music that could not be found in the database. Talk to the administrator." % (thisuser.grouprequestcount, getconfig('DailyGroupRequestLimit'), (now - datetime.datetime.strptime(getconfig('StartTime'), '%Y-%m-%d %H:%M')).days))
+                    return refuse('You have requested music that could not be found in the database. Talk to the administrator.')
+                if not any(m.musicid == requestedmusic.musicid for m in musics):
+                    return refuse('%s is no longer available, or it doesn\'t have a part for any of the instruments that %s.' % (requestedmusic.musicname or 'That music', 'you play' if me else name + ' plays'))
             else:
                 requestedmusic = None
 
@@ -1052,7 +1073,7 @@ def grouprequest(logonid,periodid=None,musicid=None):
             else:
                 #find all the instruments that everyone plays and serialize them to prepare to inject into the javascript
                 playersdump = session.query(user.userid,user.firstname,user.lastname,instrument.instrumentname,instrument.level,instrument.isprimary).\
-                    join(instrument).filter(user.userid != thisuser.userid, user.isactive == 1, instrument.isactive == 1).all()
+                    join(instrument).filter(user.userid != person.userid, user.isactive == 1, instrument.isactive == 1).all()
             playersdump_serialized = []
             for p in playersdump:
                 playersdump_serialized.append({'userid': p.userid, 'firstname': p.firstname, 'lastname': p.lastname,
@@ -1079,6 +1100,9 @@ def grouprequest(logonid,periodid=None,musicid=None):
             
             return render_template('grouprequest.html', \
                                 thisuser=thisuser, \
+                                person=person, \
+                                family=family, \
+                                requestsleft=requestsleft, \
                                 thisuserinstruments=thisuserinstruments, \
                                 thisuserinstruments_serialized=thisuserinstruments_serialized, \
                                 playerlimit = int(getconfig('GroupRequestPlayerLimit')), \
@@ -1114,7 +1138,7 @@ def grouprequest(logonid,periodid=None,musicid=None):
                 return jsonify(message = 'You must have at least one player in the group', url = 'none')
             #establish the 'grouprequest' group object. This will be built up from the JSON packet, and then added to the database
             #a minimumlevel and maximumlevel of 0 indicates that they will be automatically be picked on group confirmation
-            grouprequest = group(ismusical = 1, requesteduserid = thisuser.userid, requesttime = datetime.datetime.now(), minimumlevel = 0, maximumlevel = 0)
+            grouprequest = group(ismusical = 1, requesteduserid = person.userid, requesttime = datetime.datetime.now(), minimumlevel = 0, maximumlevel = 0)
             if content['musicid'] is not None and content['musicid'] != '':
                 grouprequest.musicid = content['musicid']
             else:
@@ -1257,8 +1281,11 @@ def grouprequest(logonid,periodid=None,musicid=None):
                 before = None
             #If we have got to here, the user successfully created their group (or was matchmade). We need to increment their total.
             if not conductorpage:
-                thisuser.grouprequestcount = thisuser.grouprequestcount + 1
-                debuglog('%s %s has now made %s group requests' % (thisuser.firstname, thisuser.lastname, thisuser.grouprequestcount))
+                person.grouprequestcount = person.grouprequestcount + 1
+                debuglog('%s %s has now made %s group requests' % (person.firstname, person.lastname, person.grouprequestcount))
+                if not me:
+                    log('GROUPREQUEST: %s %s made this request for %s %s in their family' % (thisuser.firstname, thisuser.lastname, person.firstname, person.lastname))
+                    historynotes.append('Requested for %s %s by their family leader' % (person.firstname, person.lastname))
             #for each player object in the players array in the JSON packet
             for p in content['objects']:
                 #if we are on the conductorpage, you cannot submit blank players. Give the user an error and take them back to their home.

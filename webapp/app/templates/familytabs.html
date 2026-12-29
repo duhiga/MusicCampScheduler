@@ -1,0 +1,11 @@
+{# The tabs that family leaders use to switch between people. base is the page they are on, which shows person when it's given ?member=. See .hs-family in home.css #}
+{% macro familytabs(family, person, thisuser, base) %}
+{% if family|length > 1 %}
+<nav class="hs-family no-print" aria-label="Family member">
+    {% for m in family %}
+    {% set own = m.userid == thisuser.userid %}
+    <a href="{{ base }}{% if not own %}?member={{ m.userid }}{% endif %}" {% if own %}class="hs-self"{% endif %} {% if m.userid == person.userid %}aria-current="page"{% endif %}>{{ m.firstname }}{% if own %} (you){% endif %}</a>
+    {% endfor %}
+</nav>
+{% endif %}
+{% endmacro %}

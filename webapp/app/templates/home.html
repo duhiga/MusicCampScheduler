@@ -1,4 +1,5 @@
 {% extends "layout.html" %}
+{% from "familytabs.html" import familytabs %}
 {% block title%}Home - {{ campname }}{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="/css/home.css" media="screen">
@@ -165,15 +166,11 @@
         <a href="{{ home }}/date/{{ d.strftime('%Y-%m-%d') }}/{{ member }}" {% if d.date() == today.date() %}class="hs-today"{% endif %} {% if d.date() == date.date() %}aria-current="date"{% endif %}>{{ 'Today' if d.date() == today.date() else d.strftime('%a') }}<b>{{ d.day }}</b></a>
         {% endfor %}
     </nav>
-    {% if family|length > 1 %}
-    <nav class="hs-family no-print" aria-label="Family member">
-        {% for m in family %}
-        {% set own = m.userid == thisuser.userid %}
-        <a href="{{ home }}/date/{{ date.strftime('%Y-%m-%d') }}/{% if not own %}?member={{ m.userid }}{% endif %}" {% if own %}class="hs-self"{% endif %} {% if m.userid == person.userid %}aria-current="page"{% endif %}>{{ m.firstname }}{% if own %} (you){% endif %}</a>
-        {% endfor %}
-    </nav>
-    {% endif %}
+    {{ familytabs(family, person, thisuser, home ~ '/date/' ~ date.strftime('%Y-%m-%d') ~ '/') }}
     <h1>{% if date.date() == today.date() %}Today, {% endif %}{{ date.strftime('%A') }} {{ date.day }} {{ date.strftime('%B') }}</h1>
+    {% if not me and person.isactive == 1 %}
+    <p class="hs-request no-print"><a href="{{ home }}/grouprequest/{{ member }}"><i class="fa fa-music" aria-hidden="true"></i> Request a group for {{ name }}</a></p>
+    {% endif %}
 
     {% if dutyprogress.togo and dutyprogress.available %}
     <div class="hs-notice hs-duty-nag no-print"><b>{{ 'You need' if me else name ~ ' needs' }} to sign up for {{ dutyprogress.togo }} {{ 'more ' if dutyprogress.done }}{{ 'duty' if dutyprogress.togo == 1 else 'duties' }}.</b>

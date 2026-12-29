@@ -1,11 +1,15 @@
 {% extends "layout.html" %}
+{% from "familytabs.html" import familytabs %}
 {% block title %}Error - {{ campname }}{% endblock %}
+{% block head %}{% if family %}<link rel="stylesheet" href="/css/home.css" media="screen">{% endif %}{% endblock %}
 {% block breadcrumbs %}
 <li class="w3-hide-small"><a href="#" class="w3-hover-white">Error</a></li>
 {% endblock %}
 {% block content %}
 <div class="w3-row">
     <div class="w3-container">
+        {# family leaders can still switch to someone who doesn't have this problem #}
+        {% if family %}<br />{{ familytabs(family, person, thisuser, request.path) }}{% endif %}
         <p>{{ errormessage }}</p>
     </div>
 </div>

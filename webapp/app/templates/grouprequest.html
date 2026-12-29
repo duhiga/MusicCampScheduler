@@ -1,6 +1,10 @@
 {% extends "layout.html" %}
+{% from "familytabs.html" import familytabs %}
+{# person is who the request is for. Family leaders can choose someone in their family, and otherwise it's thisuser #}
+{% set me = person.userid == thisuser.userid %}
 {% block title %}Group Request - {{ campname }}{% endblock %}
 {% block head %}
+{% if family %}<link rel="stylesheet" href="/css/home.css" media="screen">{% endif %}
 <script>
 
     function validate(ob) {
@@ -81,7 +85,7 @@
         conductorpage = "{{ conductorpage }}"
         console.log('Conductorpage is ' + conductorpage)
         //get the user's primary instrument
-        var primaryinstrument = thisuserinstruments.filter(function( obj ) { return obj.isprimary == 1; })[0].instrumentname;
+        var primaryinstrument = (thisuserinstruments.filter(function( obj ) { return obj.isprimary == 1; })[0] || thisuserinstruments[0] || {}).instrumentname;
         console.log('Primary instrument is: ' + primaryinstrument);
         //create a variable to keep track of the IDs of the rows, used in the addRow() function.
         var rowId = 2;
@@ -368,7 +372,11 @@
         </div>
         <br />
         {% else %}
-            <h2>Group Request</h2>
+            <h2>Group Request{% if not me %} for {{ person.firstname }}{% endif %}</h2>
+            {% if family|length > 1 %}
+            {{ familytabs(family, person, thisuser, request.path) }}
+            <p>This uses one of {{ 'your' if me else person.firstname ~ "'s" }} own group requests. {{ 'You have' if me else 'They have' }} {{ requestsleft }} left for now.</p>
+            {% endif %}
             {% endif %}
             <div class="w3-card-4">
                 <header class="w3-container w3-purple">
@@ -465,7 +473,7 @@
                                     </td>
                                     <td>
                                         <select data-mapping="0" data-key="userid" disabled="disabled" id="this_user" class="form-validate w3-select w3-border w3-text-gray">
-                                            <option value="{{ thisuser.userid }}">{{ thisuser.firstname }} {{ thisuser.lastname }}</option>
+                                            <option value="{{ person.userid }}">{{ person.firstname }} {{ person.lastname }}</option>
                                         </select>
                                     </td>
                                 </tr>

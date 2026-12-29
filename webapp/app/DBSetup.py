@@ -75,6 +75,8 @@ class user(Base):
     isannouncer = Column(Integer)
     isconductor = Column(Integer)
     isadmin = Column(Integer)
+    isdutymanager = Column(Integer, default=0, server_default='0')
+    isschedulemanager = Column(Integer, default=0, server_default='0')
     isactive = Column(Integer)
     dietaryrequirements = Column(String, default='Normal')
     agecategory = Column(String, default='Adult')
@@ -82,6 +84,16 @@ class user(Base):
     @property
     def serialize(self):
         return serialize_class(self, self.__class__)
+
+    #whether this user can add, change and delete duties, and allocate people to them
+    @property
+    def canmanageduties(self):
+        return self.isadmin == 1 or self.isdutymanager == 1
+
+    #whether this user can create, change, delete and confirm groups and events, and use the group scheduler
+    @property
+    def canmanagegroups(self):
+        return self.isadmin == 1 or self.isschedulemanager == 1
 
     #adds this user to a group. The group object passed in must have at least a groupid and periodid
     def addtogroup(self, session, thisgroup, instrumentname=None):
@@ -672,15 +684,15 @@ class duty(Base):
     dutyname = Column(String, nullable=False)
     dutydescription = Column(String)
     tasks = Column(Text)    #JSON list of the things to do, as strings
-    people = Column(Integer, nullable=False)    #how many people are needed. If it's 0, only admins can see the duty, unless it's for all campers
+    people = Column(Integer, nullable=False)    #how many people are needed. If it's 0, only admins and duty managers can see the duty, unless it's for all campers
     allcampers = Column(Integer, default=0, server_default='0')     #1 if everyone does it, so nobody signs up and it's on everyone's schedule
     allday = Column(Integer, default=0, server_default='0')     #1 if it goes on all day, so it has no times. The period only says which day it's on
     #only set if the duty has its own time. Otherwise it's at the same time as the period
     starttime = Column(DateTime)
     endtime = Column(DateTime)
-    #set when an admin adds or changes the duty on the website. Uploading config.xml then leaves it alone
+    #set when an admin or duty manager adds or changes the duty on the website. Uploading config.xml then leaves it alone
     edited = Column(Integer, default=0, server_default='0')
-    configname = Column(String)     #the duty's name in config.xml, if an admin has renamed it
+    configname = Column(String)     #the duty's name in config.xml, if it has been renamed on the website
 
 class dutyassignment(Base):
     __tablename__ = 'dutyassignments'
@@ -749,6 +761,9 @@ try:
     if 'allday' not in [c['name'] for c in sqlalchemy.inspect(engine).get_columns('duties')]:
         engine.execute('ALTER TABLE duties ADD COLUMN IF NOT EXISTS allday INTEGER DEFAULT 0')
         log('Added the allday column to the duties table')
+    if not {'isdutymanager', 'isschedulemanager'} <= {c['name'] for c in sqlalchemy.inspect(engine).get_columns('users')}:
+        engine.execute('ALTER TABLE users ADD COLUMN IF NOT EXISTS isdutymanager INTEGER DEFAULT 0, ADD COLUMN IF NOT EXISTS isschedulemanager INTEGER DEFAULT 0')
+        log('Added the isdutymanager and isschedulemanager columns to the users table')
     log('Sucessfully synchronised database schema')
 except Exception as ex:
         log('Failed to synchronise database schema with exception: %s.' % ex)
@@ -972,6 +987,11 @@ def importusers(file):
                     thisuser.agecategory = row[16]
                 if row[17] != '':
                     thisuser.dietaryrequirements = row[17]
+                #these columns were added later, so older files don't have them
+                if len(row) > 18 and row[18].strip() != '':
+                    thisuser.isdutymanager = row[18]
+                if len(row) > 19 and row[19].strip() != '':
+                    thisuser.isschedulemanager = row[19]
                 session.add(thisuser)
                 log('Created user: %s %s' % (thisuser.firstname, thisuser.lastname))
                 session.commit()

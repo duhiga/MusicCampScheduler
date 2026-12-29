@@ -23,7 +23,7 @@ from .invites import *
 from .tablefunctions import *
 from .syncLibrary import *
 from .stats import getstats
-from .duties import getduties, getdutypeople, agecategories, dutyprogress, changeduties, saveduty
+from .duties import getduties, getdutypeople, agecategories, dutyprogress, changeduties, saveduty, deleteduty
 from io import StringIO
 import qrcode
 import base64
@@ -308,7 +308,7 @@ def grouppage(logonid,groupid):
         else:
             return jsonify(message = message, url = 'none')
 
-#Group editor page. Only accessable by admins. Navigate here from a group to edit group.
+#Group editor page. Only accessable by admins and schedule managers. Navigate here from a group to edit group.
 @app.route('/user/<logonid>/group/<groupid>/edit/', methods=['GET', 'POST', 'DELETE'])
 def editgroup(logonid,groupid,periodid=None):
 
@@ -321,7 +321,7 @@ def editgroup(logonid,groupid,periodid=None):
         return str(ex)
 
     try:
-        if thisuser.isadmin != 1:
+        if not thisuser.canmanagegroups:
             
             raise Exception('You do not have permission to do this')
         if periodid == 'None':
@@ -615,7 +615,7 @@ def editgroupoptions(logonid,groupid):
     except Exception as ex:
         return jsonify(message = str(ex))
     try:
-        if thisuser.isadmin != 1:
+        if not thisuser.canmanagegroups:
             raise Exception('You do not have permission to do this')
         thisgroup = group() if groupid == 'new' else getgroup(session,groupid)
         thisperiod = getperiod(session,request.args.get('periodid') or None)
@@ -636,7 +636,7 @@ def autofillgroup(logonid,groupid):
     except Exception as ex:
         return jsonify(message = str(ex))
     try:
-        if thisuser.isadmin != 1:
+        if not thisuser.canmanagegroups:
             raise Exception('You do not have permission to do this')
         content = request.json
         thisperiod = getperiod(session,content.get('periodid') or None)
@@ -701,7 +701,8 @@ def statspage(logonid):
         return errorpage(thisuser,'Failed to display page. %s' % ex)
 
 #Shows all of the duties and who is doing them. Users sign themselves up, move and remove themselves by posting the ids of the duties to add and remove.
-#Admins can do the same for anyone, by including a userid. They can also add and change the duties themselves, by posting a duty. See saveduty
+#Admins and duty managers can do the same for anyone, by including a userid. They can also add and change the duties themselves, by posting a duty,
+#and delete one by posting its id as delete. See saveduty and deleteduty
 @app.route('/user/<logonid>/duties/', methods=['GET', 'POST'])
 def dutiespage(logonid):
 
@@ -715,31 +716,38 @@ def dutiespage(logonid):
     try:
         if request.method == 'POST':
             if request.json.get('duty'):
-                if thisuser.isadmin != 1:
-                    raise ValidationError('Only admins can change duties.')
+                if not thisuser.canmanageduties:
+                    raise ValidationError('Only admins and duty managers can change duties.')
                 saved = saveduty(session, request.json['duty'])
                 dutyid = saved.dutyid
                 session.commit()
                 return jsonify(message = 'success', url = 'none', dutyid = dutyid)
+            if request.json.get('delete'):
+                if not thisuser.canmanageduties:
+                    raise ValidationError('Only admins and duty managers can delete duties.')
+                deleted = deleteduty(session, int(request.json['delete']))
+                session.commit()
+                log('DUTIES: %s %s deleted the duty %s' % (thisuser.firstname, thisuser.lastname, deleted))
+                return jsonify(message = 'success', url = 'none')
             add, remove = request.json.get('add'), request.json.get('remove')
             target, allocating = thisuser, False
             if request.json.get('userid'):
-                if thisuser.isadmin != 1:
-                    raise ValidationError('Only admins can change other people\'s duties.')
+                if not thisuser.canmanageduties:
+                    raise ValidationError('Only admins and duty managers can change other people\'s duties.')
                 target, allocating = getuser(session,request.json['userid']), True
             changeduties(session, target, add=int(add) if add else None, remove=int(remove) if remove else None,
                             allocating=allocating, confirmed=bool(request.json.get('confirmed')))
             session.commit()
             return jsonify(message = 'success', url = 'none')
-        duties = getduties(session,thisuser,hidden=thisuser.isadmin == 1)
-        people = getdutypeople(session) if thisuser.isadmin == 1 else None
+        duties = getduties(session,thisuser,hidden=thisuser.canmanageduties)
+        people = getdutypeople(session) if thisuser.canmanageduties else None
         return render_template('duties.html', \
                                 thisuser=thisuser, \
                                 duties=duties, \
                                 progress=dutyprogress(duties), \
                                 people=people, \
                                 ages=agecategories(people) if people else [], \
-                                allperiods=session.query(period).order_by(period.starttime, period.endtime).all() if thisuser.isadmin == 1 else None, \
+                                allperiods=session.query(period).order_by(period.starttime, period.endtime).all() if thisuser.canmanageduties else None, \
                                 now=datetime.datetime.now(), \
                                 campname=getconfig('Name'), favicon=getconfig('Favicon_URL'), instrumentlist=getconfig('Instruments').split(","), supportemailaddress=getconfig('SupportEmailAddress'), \
                                 )
@@ -1376,7 +1384,7 @@ def groupscheduler(logonid):
 
     try:
         if request.method == 'GET':
-            if thisuser.isadmin != 1:
+            if not thisuser.canmanagegroups:
                 
                 return 'You do not have permission to view this page'
             else:
@@ -1462,7 +1470,7 @@ def groupscheduler(logonid):
         else:
             return jsonify(message = message, url = 'none')
 
-#This page is for creating a public event. It comes up as an option for adminsitrators on their homes
+#This page is for creating a public event. It comes up as an option for administrators and schedule managers on their homes
 @app.route('/user/<logonid>/publicevent/<periodid>/', methods=['GET', 'POST'])
 def publiceventpage(logonid,periodid):
 
@@ -1475,7 +1483,7 @@ def publiceventpage(logonid,periodid):
         return str(ex)
 
     try:
-        if thisuser.isadmin != 1:
+        if not thisuser.canmanagegroups:
             raise Exception(thisuser,'You do not have permission to view this page')
         else:
         
@@ -1669,6 +1677,8 @@ def useradmin(logonid):
                                 user.isadmin, 
                                 user.isconductor, 
                                 user.isannouncer, 
+                                user.isdutymanager, 
+                                user.isschedulemanager, 
                                 user.grouprequestcount, 
                                 primaryinstruments_subquery.c.instrumentname,
                                 playcounts_subquery.c.playcount,
@@ -2073,31 +2083,37 @@ def setup(logonid):
         else:
             return jsonify(message = message, url = 'none')
 
-#wraps the pages that let admins list and edit periods, locations and group templates. Gives the page a session and the user, turns away
-#anyone who isn't an admin, and undoes everything if something goes wrong. Problems are shown as a page on GET, and as a message otherwise
-def adminpage(page):
-    @wraps(page)
-    def wrapper(logonid, **kwargs):
-        try:
-            session = Session()
-            thisuser = getuser(session,logonid,True)
-            log('%s: user firstname:%s lastname:%s method:%s' % (page.__name__.upper(), thisuser.firstname, thisuser.lastname, request.method))
-        except Exception as ex:
-            return str(ex)
-        try:
-            if thisuser.isadmin != 1:
-                raise ValidationError('You do not have permission to view this page.')
-            return page(session,thisuser,**kwargs)
-        except Exception as ex:
-            session.rollback()
-            handle_exception(request.method, thisuser.firstname, thisuser.lastname, ex)
-            if request.method == 'GET':
-                return errorpage(thisuser,'Failed to display page. %s' % ex)
-            elif isinstance(ex, AppError):
-                return jsonify(message = str(ex), url = 'none')
-            else:
-                return jsonify(message = 'Failed to save with exception: %s. Try refreshing the page and trying again.' % ex, url = 'none')
-    return wrapper
+#wraps the pages that let admins list and edit periods, locations and group templates, and schedulepage does the same for the ones that schedule
+#managers can use too. Gives the page a session and the user, turns away anyone who isn't allowed to use it, and undoes everything if something
+#goes wrong. Problems are shown as a page on GET, and as a message otherwise
+def restrictedpage(allowed):
+    def decorator(page):
+        @wraps(page)
+        def wrapper(logonid, **kwargs):
+            try:
+                session = Session()
+                thisuser = getuser(session,logonid,True)
+                log('%s: user firstname:%s lastname:%s method:%s' % (page.__name__.upper(), thisuser.firstname, thisuser.lastname, request.method))
+            except Exception as ex:
+                return str(ex)
+            try:
+                if not allowed(thisuser):
+                    raise ValidationError('You do not have permission to view this page.')
+                return page(session,thisuser,**kwargs)
+            except Exception as ex:
+                session.rollback()
+                handle_exception(request.method, thisuser.firstname, thisuser.lastname, ex)
+                if request.method == 'GET':
+                    return errorpage(thisuser,'Failed to display page. %s' % ex)
+                elif isinstance(ex, AppError):
+                    return jsonify(message = str(ex), url = 'none')
+                else:
+                    return jsonify(message = 'Failed to save with exception: %s. Try refreshing the page and trying again.' % ex, url = 'none')
+        return wrapper
+    return decorator
+
+adminpage = restrictedpage(lambda thisuser: thisuser.isadmin == 1)
+schedulepage = restrictedpage(lambda thisuser: thisuser.canmanagegroups)
 
 def renderadminpage(template, thisuser, **kwargs):
     return render_template(template, \
@@ -2130,7 +2146,7 @@ def finishedit(session, thisuser, listpage, message):
 #Used by the group scheduler to confirm or unconfirm all of the selected groups. Groups that already have the right status are skipped.
 #Any that can't be confirmed are left as they are, and the user is told why.
 @app.route('/user/<logonid>/groupscheduler/<any(confirm,unconfirm):command>/', methods=['POST'])
-@adminpage
+@schedulepage
 def setgroupstatus(session, thisuser, command):
     confirming = command == 'confirm'
     groupids = [int(g) for g in request.json.get('groupids') or []]

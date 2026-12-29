@@ -107,6 +107,7 @@
 .du-tools {display: flex; flex-wrap: wrap; column-gap: 16px;}
 .du-card .du-tools button {min-height: 40px; margin-top: 4px; padding: 0; background: none; color: #1565c0; text-decoration: underline;}
 .du-card .du-tools button:hover {background: #ddd;}
+.du-card .du-tools .du-delete {color: #b71c1c;}
 #du-editor {overflow-y: auto;}
 #du-editor label {display: block; margin-bottom: 10px;}
 #du-editor select {width: 100%; padding: 8px; border: 1px solid #757575; background: #fff; font: inherit;}

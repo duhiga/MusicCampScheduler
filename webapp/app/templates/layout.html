@@ -323,8 +323,10 @@
             {% if thisuser.isannouncer == 1 %}
             <li class="w3-opennav w3-left"><a href="/user/{{ thisuser.logonid }}/announcement/" class="w3-hover-white w3-large" style="padding:12px 8px !important;"><i class="fa fa-comment"></i></a></li>
             {% endif %}
-            {% if thisuser.isadmin == 1 %}
+            {% if thisuser.canmanagegroups %}
             <li class="w3-opennav w3-left"><a href="/user/{{ thisuser.logonid }}/groupscheduler/" class="w3-hover-white w3-large" style="padding:12px 8px !important;"><i class="fa fa-ellipsis-h"></i></a></li>
+            {% endif %}
+            {% if thisuser.isadmin == 1 %}
             <li class="w3-opennav w3-left"><a href="/user/{{ thisuser.logonid }}/useradmin/" class="w3-hover-white w3-large" style="padding:12px 8px !important;"><i class="fa fa-universal-access"></i></a></li>
             {% endif %}
             {% block navbar%}{% endblock %}
@@ -362,9 +364,11 @@
         <h4><b>Announcer</b></h4>
         <a href="/user/{{ thisuser.logonid }}/announcement/" class="w3-hover-black"><i class="fa fa-comment"></i> Announcement Editor</a>
         {% endif %}
-        {% if thisuser.isadmin == 1 %}
-        <h4><b>Admin</b></h4>
+        {% if thisuser.canmanagegroups %}
+        <h4><b>{{ 'Admin' if thisuser.isadmin == 1 else 'Schedule Manager' }}</b></h4>
         <a href="/user/{{ thisuser.logonid }}/groupscheduler/" class="w3-hover-black"><i class="fa fa-ellipsis-h"></i> Group Scheduler</a>
+        {% endif %}
+        {% if thisuser.isadmin == 1 %}
         <a href="/user/{{ thisuser.logonid }}/useradmin/" class="w3-hover-black"><i class="fa fa-universal-access"></i> User Administration</a>
         <a href="/user/{{ thisuser.logonid }}/catering/" class="w3-hover-black"><i class="fa fa-utensils"></i> Catering</a>
         <a href="/user/{{ thisuser.logonid }}/billing/" class="w3-hover-black"><i class="fa fa-credit-card"></i> Billing</a>

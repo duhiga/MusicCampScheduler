@@ -107,6 +107,12 @@ Dozzle only listens on `127.0.0.1:9999` on the server, so you reach it through a
 4. Repeat step 3, uploading `campers.csv` and then `musiclibrary.csv`, one at a time. You should see "Success" after each upload.
 5. Go to `https://yourdomain.com/YourAdminUUIDHere/useradmin/`. You should see all your users.
 6. Log in to an admin user's dashboard (not the Administrator user, which can only do database setup and nothing else) and check that all the periods and configuration uploaded successfully. Using the site as an admin is fairly intuitive: create groups from scratch using the homepage "+Full Group" button, or go to the group scheduling page to automate scheduling for all user requests.
+
+   To share the work, set these on a person's page in user administration, or with a `1` in that column of `campers.csv`:
+   - **Duty Manager** (`isdutymanager`) can do everything an admin can on the Duties page.
+   - **Schedule Manager** (`isschedulemanager`) can create, edit, delete and confirm groups and events, and use the Group Scheduler.
+
+   Both columns go at the end of the file, in the order shown in `campers.csv.example`, and can be left out.
 7. Go back to the useradmin page and tick everyone's box using the very top checkbox. Send email invites and you should be all set. If you do this a few days before camp starts, it gives everyone a chance to upload any extra music they are bringing and make a few group requests, so you can schedule day 1.
 
 ## Duties
@@ -120,7 +126,7 @@ Duties are jobs that people sign themselves up for, such as cleaning up after di
 </Period>
 ```
 
-Like periods, they recur every day of camp. Set `MinimumDuties` in `.env` to the number of duties each person has to do. People are reminded on their home page until they have signed up for that many, as long as there are places left. They can sign up there or on the Duties page. Admins can also allocate, move and remove anyone on the Duties page. Once people have enough, the sign up buttons on the home page go away, but they can still sign up for extra duties on the Duties page.
+Like periods, they recur every day of camp. Set `MinimumDuties` in `.env` to the number of duties each person has to do. People are reminded on their home page until they have signed up for that many, as long as there are places left. They can sign up there or on the Duties page. Admins and duty managers can also allocate, move and remove anyone on the Duties page. Once people have enough, the sign up buttons on the home page go away, but they can still sign up for extra duties on the Duties page.
 
 The description is optional. A duty is at the same time as its period, unless you give it a `StartTime` and `EndTime`. The sign up button is with its period, and once someone signs up it gets its own entry in their schedule at the time of the duty. Use the times for jobs like setting up, which happen before the period starts.
 
@@ -133,7 +139,9 @@ Some more things you can put on a `Duty`:
 - `Date="2027-01-05"` for a duty on one day only. If there is another duty with the same name in that period, this replaces it on that day. Use `People="0"` to hide a duty on that day.
 - `<Task>Sweep the floor</Task>` inside the `Duty`, once for each thing that has to be done. They are shown as a list under the description.
 
-Admins can also do this for a single day on the Duties page: add a duty, change its name, description, tasks and times, make it all day or for all campers, or change how many people it needs. Set the number to 0 if a duty isn't needed that day, for example on the last day of camp. It is then hidden from everyone except admins, and doesn't count towards the duties of anyone who had signed up for it. Duties that were added or changed on the website are left alone when you upload `config.xml`.
+Admins and duty managers can also do this for a single day on the Duties page: add a duty, change its name, description, tasks and times, make it all day or for all campers, or change how many people it needs. Set the number to 0 if a duty isn't needed that day, for example on the last day of camp. It is then hidden from everyone except admins and duty managers, and doesn't count towards the duties of anyone who had signed up for it. Duties that were added or changed on the website are left alone when you upload `config.xml`.
+
+They can also delete a duty, which takes everyone off it. If the duty is still in `config.xml`, uploading that file again adds it back. Set the number of people to 0 instead if you might upload it again.
 
 ## Previous camps on the stats page
 

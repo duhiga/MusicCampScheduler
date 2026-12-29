@@ -1,4 +1,5 @@
-//The duties page: signing up with the buttons, and moving to another duty by dragging. Admins can do the same for anyone.
+//The duties page: signing up with the buttons, and moving to another duty by dragging. Admins and duty managers can do the same for anyone.
+//Where it says admins below, that includes duty managers.
 //dutiesUrl and dutiesAdmin are set by the page
 $(document).ready(function () {
     var dragged = null;     //what is being dragged: {duty, userid}. There's no duty if it came from the list of people, and only admins have a userid
@@ -96,6 +97,26 @@ $(document).ready(function () {
         });
     }
 
+    //deletes a duty and takes everyone off it, for admins
+    function deleteduty(card) {
+        var people = card.find('.du-signedup li:not(.du-none)').length;
+        if (saving || !confirm('Delete ' + card.data('label') + '?' + (people ? ' ' + (people == 1 ? '1 person is' : people + ' people are') + ' signed up, and will be taken off it.' : '') + ' This can\'t be undone.')) { return; }
+        saving = true;
+        $('.du-card button').prop('disabled', true);
+        $.ajax({
+            type: 'POST',
+            url: dutiesUrl,
+            contentType: 'application/json',
+            data: JSON.stringify({'delete': card.data('dutyid')})
+        }).always(function (result, status) {
+            var problem = status == 'success' ? null : result.responseJSON ? result.responseJSON.message : 'That didn\'t work. Check your connection and try again.';
+            refresh(function () {
+                saving = false;
+                show(problem || 'Duty deleted', problem ? 'error' : 'success');
+            });
+        });
+    }
+
     function has(card, userid) {
         return $(card).find('li').filter(function () { return $(this).data('userid') == userid; }).length > 0;
     }
@@ -129,6 +150,8 @@ $(document).ready(function () {
         edit(null);
     }).on('click', '.du-edit', function () {
         edit($(this).closest('.du-card'));
+    }).on('click', '.du-delete', function () {
+        deleteduty($(this).closest('.du-card'));
     }).on('input change', '#du-search, .du-people :checkbox', filterpeople).on('dragstart', '.du-me, .du-person', function (e) {
         if (saving) { return false; }
         dragged = {duty: $(this).data('dutyid'), userid: $(this).data('userid')};

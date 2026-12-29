@@ -1,5 +1,6 @@
 {% extends "layout.html" %}
-{% set admin = thisuser.isadmin == 1 %}
+{# duty managers can do everything that admins can on this page #}
+{% set admin = thisuser.canmanageduties %}
 {% block title %}Duties - {{ campname }}{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="/css/duties.css">
@@ -19,7 +20,7 @@
         {% for d in items %}
         <div class="du-card {% if d.mine %}du-mine{% endif %} {% if d.hidden %}du-hidden{% endif %} {% if d.everyone %}du-everyone{% endif %}" data-dutyid="{{ d.dutyid }}" {% if d.canjoin %}data-open{% endif %} {% if d.signedup|length >= d.people and not d.everyone %}data-full{% endif %} data-label="{{ d.name }}, {{ when(d) }}">
             <div class="du-head"><h4>{{ d.name }}</h4>{% if d.everyone %}<b>All campers</b>{% else %}<span>{{ d.signedup|length }} of {{ d.people }}</span>{% endif %}</div>
-            {% if d.hidden %}<p class="du-reason">Hidden from everyone except admins, because it needs 0 people.{% if d.signedup %} These people keep their place, but it doesn't count towards their duties:{% endif %}</p>{% endif %}
+            {% if d.hidden %}<p class="du-reason">Hidden from everyone except admins and duty managers, because it needs 0 people.{% if d.signedup %} These people keep their place, but it doesn't count towards their duties:{% endif %}</p>{% endif %}
             {% if d.timed %}<p class="du-time"><i class="fa fa-clock" aria-hidden="true"></i> {{ d.starttime.strftime('%H:%M') }} to {{ d.endtime.strftime('%H:%M') }}</p>{% endif %}
             {% if d.description %}<p class="du-description">{{ d.description }}</p>{% endif %}
             {% if d.tasks %}
@@ -55,6 +56,7 @@
             <div class="du-tools">
                 {% if not d.hidden and not d.everyone %}<button type="button" class="du-assign" data-dutyid="{{ d.dutyid }}" aria-label="Add someone to {{ d.name }}, {{ when(d) }}">Add someone</button>{% endif %}
                 <button type="button" class="du-edit" data-people="{{ d.people }}" data-name="{{ d.name }}" data-description="{{ d.description or '' }}" data-tasks="{{ d.tasks|tojson|forceescape }}" {% if d.everyone %}data-allcampers{% endif %} {% if d.allday %}data-allday{% endif %} data-periodid="{{ d.period.periodid }}" data-starttime="{{ d.starttime.strftime('%H:%M') if d.timed }}" data-endtime="{{ d.endtime.strftime('%H:%M') if d.timed }}" aria-label="Edit {{ d.name }}, {{ when(d) }}">Edit</button>
+                <button type="button" class="du-delete" aria-label="Delete {{ d.name }}, {{ when(d) }}">Delete</button>
             </div>
             {% endif %}
         </div>
@@ -162,7 +164,7 @@
             <button type="button" class="du-addtask"><i class="fa fa-plus" aria-hidden="true"></i> Add task</button>
         </fieldset>
         <label><input type="checkbox" id="du-allcampers"> All campers. Everyone does it, so it's on everyone's schedule and nobody signs up</label>
-        <label id="du-people-label">People needed (0 hides it from everyone except admins) <input type="text" inputmode="numeric" maxlength="4" id="du-people-needed" autocomplete="off"></label>
+        <label id="du-people-label">People needed (0 hides it from everyone except admins and duty managers) <input type="text" inputmode="numeric" maxlength="4" id="du-people-needed" autocomplete="off"></label>
         <label><input type="checkbox" id="du-allday"> All day. It has no times, and goes at the top of people's schedules</label>
         <div class="du-times">
             <label>Start time <input type="time" id="du-starttime"></label>

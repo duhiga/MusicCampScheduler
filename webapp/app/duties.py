@@ -9,7 +9,7 @@ from .DBSetup import *
 def minimumduties():
     return int(os.environ.get('MinimumDuties') or 0)
 
-#The reasons that someone can't sign up for a duty, as they are told to that person, and to an admin who is allocating them
+#The reasons that someone can't sign up for a duty, as they are told to that person, and to an admin or duty manager who is allocating them
 PROBLEMS = {
     'everyone': ('Everyone does that duty, so you don\'t need to sign up.', 'Everyone does that duty, so nobody needs to be put on it.'),
     'mine': ('You are already signed up for this duty.', '%s is already on that duty.'),
@@ -31,7 +31,7 @@ def signups(session, hidden=False):
         ).filter(duty.people >= (0 if hidden else 1), func.coalesce(duty.allcampers, 0) == 0, user.isactive == 1, user.arrival <= period.starttime, user.departure >= period.starttime)
 
 #Returns every duty in the order that they happen, with who is doing it and what this user can do about it.
-#hidden includes the duties that need 0 people, which only admins should see
+#hidden includes the duties that need 0 people, which only admins and duty managers should see
 def getduties(session, thisuser, hidden=False):
     now = datetime.datetime.now()
     people = {}
@@ -99,7 +99,7 @@ def dutyprogress(duties):
         'available': any(d['canjoin'] for d in duties)
     }
 
-#Everyone that an admin can allocate, with how many duties they have
+#Everyone that an admin or duty manager can allocate, with how many duties they have
 def getdutypeople(session):
     done = {}
     for s in signups(session).all():
@@ -117,7 +117,7 @@ def agecategories(people):
 
 #Signs this user up for a duty, takes them off one, or moves them if both are given. Doesn't commit.
 #Raises an error without changing anything if they can't sign up, so a move never loses the duty they already had.
-#If allocating is set, it's an admin who is doing this. They can use duties in the past, and if the duty is full or the person is absent
+#If allocating is set, it's an admin or duty manager who is doing this. They can use duties in the past, and if the duty is full or the person is absent
 #they are asked first, with a ConfirmError. confirmed means that they said yes
 def changeduties(session, thisuser, add=None, remove=None, allocating=False, confirmed=False):
     #Lock the duties, so that two people can't take the last place at the same time. See lockperiods
@@ -148,7 +148,19 @@ def changeduties(session, thisuser, add=None, remove=None, allocating=False, con
         session.add(dutyassignment(dutyid = add, userid = thisuser.userid))
     session.flush()
 
-#Lets an admin add a duty or change one. Doesn't commit. content has a dutyid, or a periodid for a new duty, and whichever of
+#Deletes a duty, and takes everyone off it. Doesn't commit. Returns its name
+def deleteduty(session, dutyid):
+    #anyone signing up for it at the same time waits for this lock, then finds that it's gone. See changeduties
+    thisduty = session.query(duty).filter(duty.dutyid == dutyid).with_for_update().first()
+    if thisduty is None:
+        raise NotFoundError('That duty no longer exists.')
+    name = thisduty.dutyname
+    session.query(dutyassignment).filter(dutyassignment.dutyid == dutyid).delete()
+    session.delete(thisduty)
+    session.flush()
+    return name
+
+#Lets an admin or duty manager add a duty or change one. Doesn't commit. content has a dutyid, or a periodid for a new duty, and whichever of
 #name, description, tasks, people, allcampers, allday, starttime and endtime are to be changed. tasks is a list of strings. The times are HH:MM, or both empty for the same time as the period
 def saveduty(session, content):
     if content.get('dutyid'):

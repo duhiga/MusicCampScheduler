@@ -1,0 +1,77 @@
+{% extends "layout.html" %}
+{% block title %}Families - {{ campname }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/css/families.css">
+<script>var familiesUrl = '/user/{{ thisuser.logonid }}/families/';</script>
+<script src="/js/families.js"></script>
+{% endblock %}
+{% block breadcrumbs %}
+<li class="w3-hide-small"><a href="#" class="w3-hover-white">Families</a></li>
+{% endblock %}
+{% macro fullname(p) %}{{ [p.firstname, p.lastname]|select|join(' ') }}{% endmacro %}
+{% macro person(p, f=None, leader=False) %}
+<li class="fm-person {% if leader %}fm-leader{% endif %}" draggable="true" data-userid="{{ p.userid }}" data-name="{{ fullname(p) }}" data-familyid="{{ f.familyid if f }}" {% if leader %}data-leader{% endif %}>
+    <i class="fa fa-grip-vertical" aria-hidden="true"></i>
+    <span>{{ fullname(p) }}{% if p.isactive != 1 %} <small>Inactive</small>{% elif p.agecategory and p.agecategory != 'Adult' %} <small>{{ p.agecategory }}</small>{% endif %}</span>
+    {% if f %}
+    <button type="button" class="fm-promote" aria-label="{{ 'Stop ' ~ fullname(p) ~ ' being a leader' if leader else 'Make ' ~ fullname(p) ~ ' a leader' }}" title="{{ 'Stop being a leader' if leader else 'Make a leader' }}"><i class="{{ 'fa' if leader else 'far' }} fa-star" aria-hidden="true"></i></button>
+    <button type="button" class="fm-remove" aria-label="Take {{ fullname(p) }} out of {{ f.name }}" title="Take out of this family">&times;</button>
+    {% endif %}
+</li>
+{% endmacro %}
+{% block content %}
+{% set unassigned = people|selectattr('familyid', 'none')|list %}
+<div class="fm" id="families"><div>
+    <div class="fm-main">
+        <h1>Families <button type="button" class="fm-new"><i class="fa fa-plus" aria-hidden="true"></i> New family</button></h1>
+        <p>Leaders can see the schedules of everyone in their family, mark them absent and change their duties. A family can have more than one leader.</p>
+        <div class="fm-cards">
+            {% for f in families %}
+            <section class="fm-card" data-familyid="{{ f.familyid }}" data-name="{{ f.name }}">
+                <input type="text" class="fm-name" value="{{ f.name }}" aria-label="Family name" autocomplete="off">
+                <div class="fm-zone" data-familyid="{{ f.familyid }}" data-leader>
+                    <h2><i class="fa fa-star" aria-hidden="true"></i> Leaders</h2>
+                    <ul>{% for p in f.leaders %}{{ person(p, f, True) }}{% else %}<li class="fm-none">No leader yet<span class="fm-mouse">. Drop someone here</span></li>{% endfor %}</ul>
+                </div>
+                <div class="fm-zone" data-familyid="{{ f.familyid }}">
+                    <h2>Members</h2>
+                    <ul>{% for p in f.members %}{{ person(p, f) }}{% else %}<li class="fm-none">No other members</li>{% endfor %}</ul>
+                </div>
+                <div class="fm-tools">
+                    <button type="button" class="fm-add" aria-label="Add people to {{ f.name }}">Add people</button>
+                    <button type="button" class="fm-delete" aria-label="Delete {{ f.name }}">Delete</button>
+                </div>
+            </section>
+            {% endfor %}
+            <div class="fm-zone fm-newzone" data-familyid="new"><i class="fa fa-plus" aria-hidden="true"></i> Drop someone here to start a new family</div>
+            {% if not families %}<p class="fm-touch">There are no families yet.</p>{% endif %}
+        </div>
+    </div>
+    <!-- everyone who isn't in a family. On small screens this is hidden, and "New family" and "Add people" are used instead -->
+    <aside class="fm-people fm-zone" data-familyid="" aria-label="Not in a family">
+        <h2>Not in a family ({{ unassigned|length }})</h2>
+        <p>Drag people into a family. Drop them back here to take them out.</p>
+        <input type="search" id="fm-search" placeholder="Search" aria-label="Search people" autocomplete="off">
+        <ul>{% for p in unassigned %}{{ person(p) }}{% endfor %}</ul>
+    </aside>
+    <!-- the people to choose from in the dialog -->
+    <template id="fm-choices">
+        {% for p in people %}
+        <li data-name="{{ fullname(p) }}" data-familyid="{{ p.familyid or '' }}"><label><input type="checkbox" value="{{ p.userid }}" autocomplete="off"> <span>{{ fullname(p) }}</span> <small>{% for f in families if f.familyid == p.familyid %}{{ f.name }}{% endfor %}</small></label></li>
+        {% endfor %}
+    </template>
+</div></div>
+<!-- makes a new family, or adds people to one -->
+<dialog class="fm-dialog" id="fm-dialog" aria-labelledby="fm-dialog-title">
+    <form method="dialog" novalidate>
+        <h2 id="fm-dialog-title"></h2>
+        <label class="fm-newonly">Name <input type="text" id="fm-dialog-name" autocomplete="off"></label>
+        <input type="search" id="fm-dialog-search" placeholder="Search people" aria-label="Search people" autocomplete="off">
+        <ul></ul>
+        <p class="fm-error" role="alert"></p>
+        <button type="submit" class="fm-save"></button>
+        <button type="button" class="fm-close">Cancel</button>
+    </form>
+</dialog>
+{% endblock %}
+{% block footer %}{% endblock %}

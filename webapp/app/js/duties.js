@@ -1,8 +1,9 @@
-//The duties page: signing up with the buttons, and moving to another duty by dragging. Admins and duty managers can do the same for anyone.
+//The duties page: signing up with the buttons, and moving to another duty by dragging. Admins and duty managers can do the same for anyone,
+//and family leaders for their family.
 //Where it says admins below, that includes duty managers.
-//dutiesUrl and dutiesAdmin are set by the page
+//dutiesUrl, dutiesAdmin and dutiesLeading are set by the page. dutiesLeading is for family leaders who aren't admins
 $(document).ready(function () {
-    var dragged = null;     //what is being dragged: {duty, userid}. There's no duty if it came from the list of people, and only admins have a userid
+    var dragged = null;     //what is being dragged: {duty, userid}. There's no duty if it came from the list of people, and only admins and family leaders have a userid
     var saving = false;
 
     function show(message, category) {
@@ -10,14 +11,15 @@ $(document).ready(function () {
         toast($('<i>').text(message).html(), category);
     }
 
-    //hides the people who don't match the search. If there's a panel, its checkboxes choose the ages to show, and can leave out everyone who has enough duties
+    //hides the people who don't match the search. If there's a panel, its checkboxes choose the ages to show, and can leave out everyone who has enough duties.
+    //An admin's own family is shown whatever their age. Family leaders don't have any checkboxes
     function filter(list, search, panel) {
         var short = !!panel && panel.find('.du-short').prop('checked');
-        var ages = panel ? panel.find('.du-age:checked').map(function () { return this.value; }).get() : null;
+        var ages = panel && panel.find('.du-age').length ? panel.find('.du-age:checked').map(function () { return this.value; }).get() : null;
         search = $.trim(search || '').toLowerCase();
         list.children().each(function () {
             this.hidden = String($(this).data('name')).toLowerCase().indexOf(search) < 0 || short && !this.hasAttribute('data-short') ||
-                !!ages && $.inArray(this.getAttribute('data-age'), ages) < 0;
+                !!ages && !this.hasAttribute('data-always') && $.inArray(this.getAttribute('data-age'), ages) < 0;
         });
     }
 
@@ -44,7 +46,7 @@ $(document).ready(function () {
         });
     }
 
-    //change has the ids of the duties to add and remove, and a userid if an admin is allocating someone
+    //change has the ids of the duties to add and remove, and a userid if it's for someone else
     function save(change, message) {
         if (saving) { return; }
         saving = true;
@@ -126,7 +128,13 @@ $(document).ready(function () {
         if (!dragged) { return false; }
         if ($(target).hasClass('du-people')) { return !!dragged.duty; }
         if ($(target).is('.du-hidden, .du-everyone')) { return false; }
-        return dutiesAdmin ? !has(target, dragged.userid) : target.hasAttribute('data-open');
+        if (dutiesAdmin) { return !has(target, dragged.userid); }
+        return dutiesLeading ? problem(target, dragged.userid) === null : target.hasAttribute('data-open');
+    }
+
+    //for family leaders, the reason that someone in their family can't sign up for this duty, or null if they can
+    function problem(card, userid) {
+        return ($(card).data('family') || {})[userid];
     }
 
     function enddrag() {
@@ -134,6 +142,7 @@ $(document).ready(function () {
         $('#duties').removeClass('du-dragging');
         $('.du-over').removeClass('du-over');
         $('.du-has').removeClass('du-has');
+        $('.du-can').removeClass('du-can');
     }
 
     //the contents of #duties get replaced, so everything listens on #duties itself
@@ -162,6 +171,7 @@ $(document).ready(function () {
             if (dragged) {
                 $('#duties').addClass('du-dragging');
                 if (dutiesAdmin) { $('.du-card').filter(function () { return has(this, dragged.userid); }).addClass('du-has'); }
+                else { $('.du-card').filter(function () { return candrop(this); }).addClass('du-can'); }
             }
         });
     }).on('dragend', enddrag).on('dragover', '.du-card, .du-people', function (e) {
@@ -185,7 +195,7 @@ $(document).ready(function () {
 
     filterpeople();
 
-    //---------- choosing someone to add, for admins without a mouse or with a small screen ----------
+    //---------- choosing someone to add, for admins and family leaders without a mouse or with a small screen ----------
     var dialog = $('#du-dialog');
 
     function choose(card) {
@@ -193,8 +203,9 @@ $(document).ready(function () {
         $('#du-dialog-search').val('');
         dialog.find('ul').empty().append($('.du-people li').map(function () {
             var person = $(this);
-            var button = $('<button type="button">').append($('<span>').text(person.children('span').text()), $('<small>').text(person.children('small').text()));
-            button.prop('disabled', has(card, person.data('userid'))).click(function () {
+            var reason = dutiesLeading ? problem(card, person.data('userid')) : null;
+            var button = $('<button type="button">').append($('<span>').text(person.children('span').text()), $('<small>').text(reason || person.children('small').text()));
+            button.prop('disabled', dutiesLeading ? reason !== null : has(card, person.data('userid'))).click(function () {
                 dialog[0].close();
                 save({add: card.data('dutyid'), userid: person.data('userid')}, person.data('name') + ' was added');
             });
@@ -203,7 +214,7 @@ $(document).ready(function () {
         dialog[0].showModal();
     }
 
-    //---------- the list of people, for admins with a small screen ----------
+    //---------- the list of people, for admins and family leaders with a small screen ----------
     var peopledialog = $('#du-people-dialog');
 
     function filterpeopledialog() {

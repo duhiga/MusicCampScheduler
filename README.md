@@ -143,6 +143,12 @@ Admins and duty managers can also do this for a single day on the Duties page: a
 
 They can also delete a duty, which takes everyone off it. If the duty is still in `config.xml`, uploading that file again adds it back. Set the number of people to 0 instead if you might upload it again.
 
+## Families
+
+People who come to camp together can be put in a family, with one or more leaders. Leaders get a tab for each person in their family under the dates on their home page, where they can see that person's schedule, mark them absent and sign them up for duties. On the Duties page they can also add, move and remove their family, who are shown in teal. They can only do what the person could do themselves, so they can't use duties that are full or in the past.
+
+Admins set this up on the Families page. Drag someone onto the empty space to start a family, drag more people into it, and drag them to Leaders or use the star to make them a leader. On a phone, use the buttons instead. A person can only be in one family. It can also be changed for one person at a time on their page in user administration.
+
 ## Previous camps on the stats page
 
 The Stats page includes previous camps if their databases are still on the same Postgres server. List them in `.env`, separated by commas:

@@ -46,6 +46,15 @@
 
         $('.spin_icon_email').hide();
 
+        //only someone in a family can lead it
+        function showleader() {
+            var infamily = $('#familyid').val() != '';
+            $('#isfamilyleader').prop('disabled', !infamily);
+            if (!infamily) { $('#isfamilyleader').val('0'); }
+        }
+        $('#familyid').change(showleader);
+        showleader();
+
         //run when user changes the content of a isprimary dropdown to "yes". Sets all others to no.
         $(document).on("change", '[data-key=isprimary]', function (e) {
             //only run the code if it's the original event to prevent recursion (this function would go infinite otherwise)
@@ -321,6 +330,28 @@
                             </td>
                         </tr>
                         {% if thisuser.isadmin == 1 %}
+                        <tr>
+                            <td>Family</td>
+                            <td>
+                                <select id="familyid" class="form-attribute w3-select w3-border" aria-label="Family">
+                                    <option value="">None</option>
+                                    {% for f in families %}
+                                    <option value="{{ f.familyid }}" {% if targetuser and targetuser.familyid == f.familyid %}selected="selected"{% endif %}>{{ f.familyname }}</option>
+                                    {% endfor %}
+                                </select>
+                                <a href="/user/{{ thisuser.logonid }}/families/">Create and edit families</a>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>Family Leader</td>
+                            <td>
+                                <select id="isfamilyleader" class="form-attribute w3-select w3-border" aria-label="Family Leader">
+                                    <option value="0">No</option>
+                                    <option value="1" {% if targetuser and targetuser.leadsfamily %}selected="selected"{% endif %}>Yes</option>
+                                </select>
+                                <small>Leaders can see their family's schedules, mark them absent and change their duties.</small>
+                            </td>
+                        </tr>
                         <tr>
                             <td>Announcer</td>
                             <td>

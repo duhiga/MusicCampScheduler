@@ -37,12 +37,12 @@
         setInterval(checkPageRefresh, 1000 * 60 * 5); // Check every 5 minutes
 
 
-        //marks this user absent or present for a period
+        //marks the person whose schedule this is absent or present for a period
         $('.absent_button').click(function () {
             var button = $(this).prop('disabled', true);
             $.ajax({
                 type: 'POST',
-                url: '/user/{{ thisuser.logonid }}/period/' + button.data('periodid') + '/absent/' + button.data('command') + '/'
+                url: '/user/{{ thisuser.logonid }}/period/' + button.data('periodid') + '/absent/' + button.data('command') + '/{% if person.userid != thisuser.userid %}?member={{ person.userid }}{% endif %}'
             }).done(function () {
                 location.reload();
             }).fail(function () {
@@ -51,14 +51,14 @@
             });
         });
 
-        //signs this user up for a duty
+        //signs the person whose schedule this is up for a duty
         $('.duty_button').click(function () {
             var button = $(this).prop('disabled', true);
             $.ajax({
                 type: 'POST',
                 url: '/user/{{ thisuser.logonid }}/duties/',
                 contentType: 'application/json',
-                data: JSON.stringify({add: button.data('dutyid')})
+                data: JSON.stringify({add: button.data('dutyid'){% if person.userid != thisuser.userid %}, userid: '{{ person.userid }}'{% endif %}})
             }).done(function () {
                 location.reload();
             }).fail(function (xhr) {
@@ -97,12 +97,11 @@
             }
         });
 
-        //bring the selected day into view when there are too many to fit
-        var selectedday = $('.hs-days [aria-current]')[0];
-        if (selectedday) {
-            var days = selectedday.parentNode;
-            days.scrollLeft = selectedday.offsetLeft - (days.clientWidth - selectedday.offsetWidth) / 2;
-        }
+        //bring the selected day and family member into view when there are too many to fit
+        $('.hs-days [aria-current], .hs-family [aria-current]').each(function () {
+            var list = this.parentNode;
+            list.scrollLeft = this.offsetLeft - (list.clientWidth - this.offsetWidth) / 2;
+        });
 
         {% if date.date() == today.date() %}
         //point out what's on now and what's next, grey out what's finished, and move the progress bar
@@ -156,17 +155,29 @@
 {% endblock %}
 {% block content %}
 {% set home = '/user/' ~ thisuser.logonid %}
+{# family leaders can look at the schedule of someone in their family, who is person. Links still go to thisuser's own pages #}
+{% set me = person.userid == thisuser.userid %}
+{% set name = person.firstname or 'This person' %}
+{% set member = '' if me else '?member=' ~ person.userid %}
 <div class="hs">
     <nav class="hs-days no-print" aria-label="Day">
         {% for d in dates %}
-        <a href="{{ home }}/date/{{ d.strftime('%Y-%m-%d') }}/" {% if d.date() == today.date() %}class="hs-today"{% endif %} {% if d.date() == date.date() %}aria-current="date"{% endif %}>{{ 'Today' if d.date() == today.date() else d.strftime('%a') }}<b>{{ d.day }}</b></a>
+        <a href="{{ home }}/date/{{ d.strftime('%Y-%m-%d') }}/{{ member }}" {% if d.date() == today.date() %}class="hs-today"{% endif %} {% if d.date() == date.date() %}aria-current="date"{% endif %}>{{ 'Today' if d.date() == today.date() else d.strftime('%a') }}<b>{{ d.day }}</b></a>
         {% endfor %}
     </nav>
+    {% if family|length > 1 %}
+    <nav class="hs-family no-print" aria-label="Family member">
+        {% for m in family %}
+        {% set own = m.userid == thisuser.userid %}
+        <a href="{{ home }}/date/{{ date.strftime('%Y-%m-%d') }}/{% if not own %}?member={{ m.userid }}{% endif %}" {% if own %}class="hs-self"{% endif %} {% if m.userid == person.userid %}aria-current="page"{% endif %}>{{ m.firstname }}{% if own %} (you){% endif %}</a>
+        {% endfor %}
+    </nav>
+    {% endif %}
     <h1>{% if date.date() == today.date() %}Today, {% endif %}{{ date.strftime('%A') }} {{ date.day }} {{ date.strftime('%B') }}</h1>
 
     {% if dutyprogress.togo and dutyprogress.available %}
-    <div class="hs-notice hs-duty-nag no-print"><b>You need to sign up for {{ dutyprogress.togo }} {{ 'more ' if dutyprogress.done }}{{ 'duty' if dutyprogress.togo == 1 else 'duties' }}.</b>
-        Use the sign up buttons in your schedule, or <a href="{{ home }}/duties/">see all duties</a>.</div>
+    <div class="hs-notice hs-duty-nag no-print"><b>{{ 'You need' if me else name ~ ' needs' }} to sign up for {{ dutyprogress.togo }} {{ 'more ' if dutyprogress.done }}{{ 'duty' if dutyprogress.togo == 1 else 'duties' }}.</b>
+        Use the sign up buttons in {{ 'your' if me else 'this' }} schedule, or <a href="{{ home }}/duties/">see all duties</a>.</div>
     {% endif %}
 
     <div id="home_protip_welcome" class="hs-notice hs-tip protip" hidden="hidden">
@@ -175,12 +186,12 @@
         or its <i class="fa fa-ellipsis-v"></i> to mark yourself absent. At the top of the screen, use <i class="fa fa-book"></i> to browse
         the music library and <i class="fa fa-music"></i> to request a group.
     </div>
-    {% if thisuser.isactive == 0 %}
-    <div class="hs-notice hs-bad"><b>Your account is inactive</b>, so you won't be put in any groups.
+    {% if person.isactive == 0 %}
+    <div class="hs-notice hs-bad"><b>{{ 'Your' if me else name ~ "'s" }} account is inactive</b>, so {{ 'you' if me else 'they' }} won't be put in any groups.
         <a href="mailto:{{ supportemailaddress }}">Contact support</a> to change this.</div>
     {% endif %}
-    {% if schedule and (schedule[0].starttime < thisuser.arrival or schedule[-1].starttime > thisuser.departure) %}
-    <div class="hs-notice">You're booked in from {{ thisuser.arrival.strftime('%a %d %b, %H:%M') }} to {{ thisuser.departure.strftime('%a %d %b, %H:%M') }}, so you won't be put in groups outside those times.
+    {% if schedule and (schedule[0].starttime < person.arrival or schedule[-1].starttime > person.departure) %}
+    <div class="hs-notice">{{ "You're" if me else name ~ ' is' }} booked in from {{ person.arrival.strftime('%a %d %b, %H:%M') }} to {{ person.departure.strftime('%a %d %b, %H:%M') }}, so {{ 'you' if me else 'they' }} won't be put in groups outside those times.
         <a href="mailto:{{ supportemailaddress }}">Contact support</a> if that's wrong.</div>
     {% endif %}
     {% if currentannouncement != '' and currentannouncement != None %}
@@ -194,7 +205,7 @@
     <div class="hs-day {% if live %}hs-live{% endif %}">
     {% if live %}<div class="hs-progress no-print" aria-hidden="true"><div></div></div>{% endif %}
     {% macro dutyinfo(d, when) %}
-            {% set label = 'All campers' if d.everyone else 'Your duty' %}
+            {% set label = 'All campers' if d.everyone else 'Your duty' if me else name ~ "'s duty" %}
             <div class="hs-main">
                 <a class="hs-title" href="{{ home }}/duties/" aria-label="{{ label }}: {{ d.name }}, {{ when }}"><i class="fa {{ 'fa-users' if d.everyone else 'fa-hands-helping' }}"></i> {{ label }}: {{ d.name }}</a>
                 <span class="hs-badge hs-when" hidden></span>
@@ -207,7 +218,7 @@
         <div class="hs-time"><b>All day</b></div>
         <div class="hs-duties">
             {% for d in alldayoffers %}
-            <button type="button" class="duty_button" data-dutyid="{{ d.dutyid }}" {% if d.description %}title="{{ d.description }}"{% endif %}>Sign up for {{ d.name }} duty</button>
+            <button type="button" class="duty_button" data-dutyid="{{ d.dutyid }}" {% if d.description %}title="{{ d.description }}"{% endif %}>{{ 'Sign up' if me else 'Sign ' ~ name ~ ' up' }} for {{ d.name }} duty</button>
             {% endfor %}
         </div>
     </div>
@@ -229,7 +240,7 @@
             {{ dutyinfo(d, d.starttime.strftime('%H:%M') ~ ' to ' ~ d.endtime.strftime('%H:%M')) }}
         </li>
         {% else %}
-        {% set away = p.starttime < thisuser.arrival or p.starttime > thisuser.departure %}
+        {% set away = p.starttime < person.arrival or p.starttime > person.departure %}
         {% if p.groupname == 'absent' %}{% set state = 'absent' %}
         {% elif p.iseveryone == 1 %}{% set state = 'meal' if p.meal == 1 else 'event' %}
         {% elif p.status == 'Queued' %}{% set state = 'pending' %}
@@ -249,7 +260,7 @@
                 <a class="hs-title" href="{{ grouplink or periodlink }}">{{ title }}</a>
                 <span class="hs-badge hs-when" hidden></span>
                 {% if state == 'pending' %}<span class="unconfirmed-badge">Unconfirmed</span>{% endif %}
-                {% if away and state != 'free' %}<span class="hs-badge">{{ 'Before you arrive' if p.starttime < thisuser.arrival else 'After you leave' }}</span>{% endif %}
+                {% if away and state != 'free' %}<span class="hs-badge">{{ 'Before' if p.starttime < person.arrival else 'After' }} {{ 'you' if me else 'they' }} {{ 'arrive' if p.starttime < person.arrival else 'leave' }}</span>{% endif %}
                 {% if grouplink %}<div class="hs-sub"><a class="hs-period" href="{{ periodlink }}">{{ p.periodname }}</a></div>
                 {% elif p.periodname != title %}<div class="hs-sub">{{ p.periodname }}</div>{% endif %}
                 {% if state not in ('absent', 'free') %}
@@ -271,7 +282,7 @@
             {% if duties %}
             <div class="hs-duties">
                 {% for d in duties %}
-                <button type="button" class="duty_button no-print" data-dutyid="{{ d.dutyid }}" {% if d.description %}title="{{ d.description }}"{% endif %}>Sign up for {{ d.name }} duty</button>
+                <button type="button" class="duty_button no-print" data-dutyid="{{ d.dutyid }}" {% if d.description %}title="{{ d.description }}"{% endif %}>{{ 'Sign up' if me else 'Sign ' ~ name ~ ' up' }} for {{ d.name }} duty</button>
                 {% endfor %}
             </div>
             {% endif %}
@@ -281,12 +292,12 @@
                     {% if grouplink %}<a href="{{ grouplink }}"><i class="fa fa-users"></i> Who's in this group</a>{% endif %}
                     <a href="{{ periodlink }}"><i class="fa fa-list"></i> Everyone this period</a>
                     {% if state == 'absent' %}
-                    <button type="button" class="absent_button" data-periodid="{{ p.periodid }}" data-command="cancel"><i class="fa fa-user-check"></i> Mark me present</button>
+                    <button type="button" class="absent_button" data-periodid="{{ p.periodid }}" data-command="cancel"><i class="fa fa-user-check"></i> Mark {{ 'me' if me else name }} present</button>
                     {% elif state in ('free', 'meal', 'event') %}
-                    <button type="button" class="absent_button" data-periodid="{{ p.periodid }}" data-command="confirm"><i class="fa fa-user-times"></i> Mark me absent</button>
+                    <button type="button" class="absent_button" data-periodid="{{ p.periodid }}" data-command="confirm"><i class="fa fa-user-times"></i> Mark {{ 'me' if me else name }} absent</button>
                     {% endif %}
                     <!-- conductors can request small groups or create instrumentation from tomorrow onwards. Admins and schedule managers can do it on any day, use the full editor and create public events -->
-                    {% set canconduct = thisuser.canmanagegroups or (thisuser.canconduct and date > today) %}
+                    {% set canconduct = me and (thisuser.canmanagegroups or (thisuser.canconduct and date > today)) %}
                     {% if canconduct %}
                     <p>Create in this period</p>
                     <a href="{{ home }}/grouprequest/conductor/{{ p.periodid }}/"><i class="fa fa-user-friends"></i> Small group</a>

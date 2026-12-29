@@ -23,7 +23,8 @@ from .invites import *
 from .tablefunctions import *
 from .syncLibrary import *
 from .stats import getstats
-from .duties import getduties, getdutypeople, agecategories, dutyprogress, changeduties, saveduty, deleteduty
+from .duties import getduties, getdutypeople, agecategories, dutyprogress, changeduties, saveduty, deleteduty, familyoptions
+from .families import getfamily, getfamilymember, changefamilies, listfamilies, setfamily, findfamily
 from io import StringIO
 import qrcode
 import base64
@@ -101,8 +102,12 @@ def home(logonid,inputdate='n'):
         for d in range((campendtime.date()-campstarttime.date()).days + 1):
             dates.append(campstarttime + timedelta(days=d))
 
-        #get the user's schedule, an array of objects depending on the user's state during each period
-        schedule = getschedule(session,thisuser,displaydate)
+        #Family leaders can look at the schedule of anyone in their family. The page is about person, but it's still thisuser who is using it.
+        #Never put the logonid of person in the page, as it would let thisuser do anything as them
+        person = getfamilymember(session,thisuser,request.args.get('member'))
+
+        #get the person's schedule, an array of objects depending on their state during each period
+        schedule = getschedule(session,person,displaydate)
 
         unscheduled = False
         for p in schedule:
@@ -110,12 +115,12 @@ def home(logonid,inputdate='n'):
                 unscheduled = True
                 break
 
-        #Duties are shown with their period, with a button for each one that this user can sign up for. Once they have enough duties, they
+        #Duties are shown with their period, with a button for each one that this person can sign up for. Once they have enough duties, they
         #aren't offered any more here. A duty they're signed up for gets its own entry in the schedule.
         #Duties for all campers always get their own entry, so that everyone notices them.
         #All day duties don't have a time. They go at the top, with a bar down the side of everything else,
         #and so do the buttons to sign up for them
-        duties = getduties(session,thisuser)
+        duties = getduties(session,person)
         progress = dutyprogress(duties)
         periodduties = {}
         timeline = [(p, None) for p in schedule]
@@ -142,6 +147,8 @@ def home(logonid,inputdate='n'):
 
         return render_template('home.html', \
                             thisuser=thisuser, \
+                            person=person, \
+                            family=getfamily(session,thisuser), \
                             date=displaydate,\
                             schedule=schedule, \
                             dates=dates, \
@@ -198,6 +205,7 @@ def homeDateModifier(logonid,date):
     return home(logonid,date)
 
 #Makes a post query that marks a player adsent for a given period. This is triggered off the above (two) home functions.
+#Family leaders can do it for someone in their family, by adding their userid as member
 @app.route("/user/<logonid>/period/<periodid>/absent/<command>/", methods=["POST"])
 def mark_absent(logonid,periodid,command):
 
@@ -210,10 +218,13 @@ def mark_absent(logonid,periodid,command):
 
     try:
         thisperiod = getperiod(session,periodid)
+        person = getfamilymember(session,thisuser,request.args.get('member'))
+        if person is not thisuser:
+            log('ABSENTREQUEST: %s %s is doing this for %s %s in their family' % (thisuser.firstname, thisuser.lastname, person.firstname, person.lastname))
         if command == 'confirm':
-            thisuser.markabsent(session,thisperiod)
+            person.markabsent(session,thisperiod)
         if command == 'cancel':            
-            thisuser.markpresent(session,thisperiod)
+            person.markpresent(session,thisperiod)
 
     except Exception as ex:
         log('Failed to execute %s for user %s %s with exception: %s.' % (request.method, thisuser.firstname, thisuser.lastname, ex))
@@ -701,7 +712,7 @@ def statspage(logonid):
         return errorpage(thisuser,'Failed to display page. %s' % ex)
 
 #Shows all of the duties and who is doing them. Users sign themselves up, move and remove themselves by posting the ids of the duties to add and remove.
-#Admins and duty managers can do the same for anyone, by including a userid. They can also add and change the duties themselves, by posting a duty,
+#Admins and duty managers can do the same for anyone, by including a userid, and family leaders for anyone in their family. Admins and duty managers can also add and change the duties themselves, by posting a duty,
 #and delete one by posting its id as delete. See saveduty and deleteduty
 @app.route('/user/<logonid>/duties/', methods=['GET', 'POST'])
 def dutiespage(logonid):
@@ -730,22 +741,28 @@ def dutiespage(logonid):
                 log('DUTIES: %s %s deleted the duty %s' % (thisuser.firstname, thisuser.lastname, deleted))
                 return jsonify(message = 'success', url = 'none')
             add, remove = request.json.get('add'), request.json.get('remove')
-            target, allocating = thisuser, False
-            if request.json.get('userid'):
-                if not thisuser.canmanageduties:
-                    raise ValidationError('Only admins and duty managers can change other people\'s duties.')
-                target, allocating = getuser(session,request.json['userid']), True
+            userid = request.json.get('userid')
+            allocating = bool(userid) and thisuser.canmanageduties
+            target = getuser(session,userid) if allocating else getfamilymember(session,thisuser,userid)
+            if target is not thisuser:
+                log('DUTIES: %s %s is changing the duties of %s %s' % (thisuser.firstname, thisuser.lastname, target.firstname, target.lastname))
             changeduties(session, target, add=int(add) if add else None, remove=int(remove) if remove else None,
-                            allocating=allocating, confirmed=bool(request.json.get('confirmed')))
+                            allocating=allocating, confirmed=bool(request.json.get('confirmed')), byleader=target is not thisuser and not allocating)
             session.commit()
             return jsonify(message = 'success', url = 'none')
         duties = getduties(session,thisuser,hidden=thisuser.canmanageduties)
-        people = getdutypeople(session) if thisuser.canmanageduties else None
+        family = getfamily(session,thisuser)
+        familyids = [m.userid for m in family]
+        leading = bool(family) and not thisuser.canmanageduties
+        people = getdutypeople(session,familyids,onlyfamily=leading) if thisuser.canmanageduties or family else None
         return render_template('duties.html', \
                                 thisuser=thisuser, \
                                 duties=duties, \
                                 progress=dutyprogress(duties), \
                                 people=people, \
+                                familyids=familyids, \
+                                leading=leading, \
+                                familyoptions=familyoptions(session,family) if leading else {}, \
                                 ages=agecategories(people) if people else [], \
                                 allperiods=session.query(period).order_by(period.starttime, period.endtime).all() if thisuser.canmanageduties else None, \
                                 now=datetime.datetime.now(), \
@@ -1759,6 +1776,7 @@ def edituser(logonid, targetuserid):
                                     targetuserinstruments=targetuserinstruments, \
                                     campname=getconfig('Name'), favicon=getconfig('Favicon_URL'), instrumentlist=getconfig('Instruments').split(","), supportemailaddress=getconfig('SupportEmailAddress'), \
                                     periods=periods, \
+                                    families=session.query(family).order_by(func.lower(family.familyname)).all(), \
                                     maximumlevel=int(getconfig('MaximumLevel')), \
                                     )
         
@@ -1791,6 +1809,11 @@ def edituser(logonid, targetuserid):
                         
                         return jsonify(message = 'Your departure time must be after your arrival time.', url = 'none')
             
+            #an empty family means that they aren't in one, but the loop below skips anything that's empty
+            if 'familyid' in content:
+                familyid = content.pop('familyid')
+                setfamily(targetuser, findfamily(session,familyid).familyid if familyid else None, str(content.pop('isfamilyleader', 0)) == '1')
+
             #add the content in the packet to this group's attributes
             for key,value in content.items():
                 if not isinstance(value, list) and value is not None and value != 'null' and value != '' and value != 'None' and value != 'HIDDEN':
@@ -2263,6 +2286,17 @@ def periodeditor(session, thisuser, periodid=None):
         session.add(group(groupname = 'absent', periodid = thisperiod.periodid, ismusical = 0, status = 'Confirmed', requesttime = datetime.datetime.now(), minimumlevel = 0, maximumlevel = 0))
         message = 'Period Created'
     return finishedit(session,thisuser,'periods',message)
+
+#creates families, and chooses who is in them and who leads them. See changefamilies for what can be posted
+@app.route('/user/<logonid>/families/', methods=['GET', 'POST'])
+@adminpage
+def familiespage(session, thisuser):
+    if request.method == 'POST':
+        changefamilies(session,request.json)
+        session.commit()
+        return jsonify(message = 'none', url = 'none')
+    families, people = listfamilies(session)
+    return renderadminpage('families.html', thisuser, families=families, people=people)
 
 @app.route('/user/<logonid>/locations/')
 @adminpage

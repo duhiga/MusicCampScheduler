@@ -23,6 +23,15 @@
 .hs-days [aria-current] b {color: #fff;}
 .hs h1 {font-size: 24px; margin: 6px 0 10px;}
 
+/* family leaders switch between people here. You are purple and your family is teal, the same as on the duties page */
+.hs-family {position: relative; display: flex; gap: 4px; overflow-x: auto; margin-bottom: 12px; border-bottom: 4px solid #00796b;}
+.hs-family a {flex: 0 0 auto; min-width: 72px; padding: 10px 16px; background: #eee; color: #000; text-align: center; white-space: nowrap;}
+.hs-family a:hover {background: #ccc;}
+.hs-family a:focus-visible {outline-offset: -3px;}
+.hs-family [aria-current], .hs-family [aria-current]:hover {background: #00796b; color: #fff; font-weight: bold;}
+.hs-family .hs-self[aria-current], .hs-family .hs-self[aria-current]:hover {background: #9c27b0;}
+.hs-family:has(.hs-self[aria-current]) {border-color: #9c27b0;}
+
 .hs-notice {margin: 0 0 10px; padding: 10px 12px; background: #f1f1f1; overflow-wrap: anywhere;}
 .hs-notice a {text-decoration: underline;}
 .hs-notice.hs-tip {background: #1976d2; color: #fff;}

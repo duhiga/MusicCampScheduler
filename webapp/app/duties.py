@@ -9,15 +9,16 @@ from .DBSetup import *
 def minimumduties():
     return int(os.environ.get('MinimumDuties') or 0)
 
-#The reasons that someone can't sign up for a duty, as they are told to that person, and to an admin or duty manager who is allocating them
+#The reasons that someone can't sign up for a duty, as they are told to that person, to someone else who is signing them up (an admin, a duty manager
+#or their family leader), and in short next to their name in a list
 PROBLEMS = {
-    'everyone': ('Everyone does that duty, so you don\'t need to sign up.', 'Everyone does that duty, so nobody needs to be put on it.'),
-    'mine': ('You are already signed up for this duty.', '%s is already on that duty.'),
-    'past': ('That duty is in the past, so you can\'t sign up for it.', None),
-    'inactive': ('Your account is inactive.', '%s has an inactive account.'),
-    'away': ('You aren\'t at camp at that time.', '%s isn\'t at camp at that time.'),
-    'absent': ('You are marked absent at that time.', '%s is marked absent at that time.'),
-    'full': ('That duty is already full.', 'That duty is already full.')
+    'everyone': ('Everyone does that duty, so you don\'t need to sign up.', 'Everyone does that duty, so nobody needs to be put on it.', 'Everyone does it'),
+    'mine': ('You are already signed up for this duty.', '%s is already on that duty.', 'Already on it'),
+    'past': ('That duty is in the past, so you can\'t sign up for it.', 'That duty is in the past, so %s can\'t be signed up for it.', 'In the past'),
+    'inactive': ('Your account is inactive.', '%s has an inactive account.', 'Inactive account'),
+    'away': ('You aren\'t at camp at that time.', '%s isn\'t at camp at that time.', 'Not at camp'),
+    'absent': ('You are marked absent at that time.', '%s is marked absent at that time.', 'Absent'),
+    'full': ('That duty is already full.', 'That duty is already full.', 'Full')
 }
 
 #Everyone who is signed up for a duty. People who are inactive or not at camp for its period are left out, so that someone else can take their place.
@@ -99,14 +100,25 @@ def dutyprogress(duties):
         'available': any(d['canjoin'] for d in duties)
     }
 
-#Everyone that an admin or duty manager can allocate, with how many duties they have
-def getdutypeople(session):
+#What each person in a family can do about each duty: {dutyid: {userid: None if they can sign up, or the reason that they can't}}
+def familyoptions(session, members):
+    options = {}
+    for m in members:
+        for d in getduties(session,m):
+            options.setdefault(d['dutyid'],{})[m.userid] = PROBLEMS[d['problems'][0]][2] if d['problems'] else None
+    return options
+
+#Everyone that an admin or duty manager can allocate, with how many duties they have.
+#Anyone in familyids goes at the top, in that order. If onlyfamily is set then nobody else is included, for family leaders
+def getdutypeople(session, familyids=(), onlyfamily=False):
     done = {}
     for s in signups(session).all():
         done[s.userid] = done.get(s.userid,0) + 1
     minimum = minimumduties()
-    return [{'userid': u.userid, 'name': ' '.join(filter(None, (u.firstname, u.lastname))), 'age': (u.agecategory or '').strip() or 'Adult', 'done': done.get(u.userid,0), 'short': done.get(u.userid,0) < minimum}
-            for u in session.query(user).filter(user.isactive == 1).order_by(user.firstname, user.lastname).all()]
+    people = [{'userid': u.userid, 'name': ' '.join(filter(None, (u.firstname, u.lastname))), 'age': (u.agecategory or '').strip() or 'Adult', 'done': done.get(u.userid,0), 'short': done.get(u.userid,0) < minimum}
+            for u in session.query(user).filter(user.isactive == 1).order_by(user.firstname, user.lastname).all()
+            if u.userid in familyids or not onlyfamily]
+    return sorted(people, key=lambda p: familyids.index(p['userid']) if p['userid'] in familyids else len(familyids))
 
 #The age categories of these people, youngest first, and whether to show them to begin with. Younger children mostly don't do duties.
 #Admins can type any category for a user, so ones that aren't known here go at the end
@@ -118,18 +130,19 @@ def agecategories(people):
 #Signs this user up for a duty, takes them off one, or moves them if both are given. Doesn't commit.
 #Raises an error without changing anything if they can't sign up, so a move never loses the duty they already had.
 #If allocating is set, it's an admin or duty manager who is doing this. They can use duties in the past, and if the duty is full or the person is absent
-#they are asked first, with a ConfirmError. confirmed means that they said yes
-def changeduties(session, thisuser, add=None, remove=None, allocating=False, confirmed=False):
+#they are asked first, with a ConfirmError. confirmed means that they said yes.
+#If byleader is set, it's their family leader who is doing this. Leaders can only do what the person could do themselves
+def changeduties(session, thisuser, add=None, remove=None, allocating=False, confirmed=False, byleader=False):
     #Lock the duties, so that two people can't take the last place at the same time. See lockperiods
     session.query(duty).filter(duty.dutyid.in_([d for d in (add, remove) if d is not None])).order_by(duty.dutyid).with_for_update().all()
     if add is not None:
         wanted = next((d for d in getduties(session,thisuser) if d['dutyid'] == add), None)
         if wanted is None:
             raise NotFoundError('That duty no longer exists.')
+        name = ' '.join(filter(None, (thisuser.firstname, thisuser.lastname)))
+        def explain(problems):
+            return ' '.join(PROBLEMS[p][1].replace('%s', name) for p in problems)
         if allocating:
-            name = ' '.join(filter(None, (thisuser.firstname, thisuser.lastname)))
-            def explain(problems):
-                return ' '.join(PROBLEMS[p][1].replace('%s', name) for p in problems)
             #people who are inactive or away don't count as signed up, so allocating them would do nothing
             impossible = [p for p in wanted['problems'] if p in ('everyone', 'mine', 'inactive', 'away')]
             questionable = [p for p in wanted['problems'] if p in ('absent', 'full')]
@@ -138,12 +151,12 @@ def changeduties(session, thisuser, add=None, remove=None, allocating=False, con
             if questionable and not confirmed:
                 raise ConfirmError(explain(questionable))
         elif not wanted['canjoin']:
-            raise ConflictError(wanted['reason'])
+            raise ConflictError(explain(wanted['problems'][:1]) if byleader else wanted['reason'])
     if remove is not None:
         removed = session.query(dutyassignment).filter(dutyassignment.dutyid == remove, dutyassignment.userid == thisuser.userid).delete()
         #if they were already taken off it, for example in another tab, then moving would add a duty they didn't ask for
         if not removed and add is not None:
-            raise ConflictError('They are no longer on the duty you moved them from.' if allocating else 'You are no longer signed up for the duty you moved.')
+            raise ConflictError('They are no longer on the duty you moved them from.' if allocating or byleader else 'You are no longer signed up for the duty you moved.')
     if add is not None:
         session.add(dutyassignment(dutyid = add, userid = thisuser.userid))
     session.flush()

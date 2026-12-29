@@ -1,5 +1,5 @@
 #Families are people who come to camp together. A person can be in one family, and each family can have any number of leaders.
-#Leaders can see the schedules of everyone in their family, mark them absent, and change their duties. Admins decide who is in which family.
+#Leaders can see the schedules of everyone in their family, mark them absent, change their duties and request groups for them. Admins decide who is in which family.
 from .DBSetup import *
 
 #Everyone that this user can look after, starting with themselves. Empty if they aren't the leader of a family

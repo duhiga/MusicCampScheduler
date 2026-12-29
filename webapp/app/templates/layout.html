@@ -370,6 +370,7 @@
         {% endif %}
         {% if thisuser.isadmin == 1 %}
         <a href="/user/{{ thisuser.logonid }}/useradmin/" class="w3-hover-black"><i class="fa fa-universal-access"></i> User Administration</a>
+        <a href="/user/{{ thisuser.logonid }}/families/" class="w3-hover-black"><i class="fa fa-child"></i> Families</a>
         <a href="/user/{{ thisuser.logonid }}/catering/" class="w3-hover-black"><i class="fa fa-utensils"></i> Catering</a>
         <a href="/user/{{ thisuser.logonid }}/billing/" class="w3-hover-black"><i class="fa fa-credit-card"></i> Billing</a>
         <a href="/user/{{ thisuser.logonid }}/periods/" class="w3-hover-black"><i class="fa fa-clock"></i> Periods</a>

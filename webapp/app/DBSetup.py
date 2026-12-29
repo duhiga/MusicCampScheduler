@@ -61,6 +61,13 @@ def serialize_class(inst, cls):
             d[c.name] = v
     return d
 
+#people who come to camp together. See families.py
+class family(Base):
+    __tablename__ = 'families'
+
+    familyid = Column(Integer, primary_key=True, unique=True)
+    familyname = Column(String, nullable=False)
+
 class user(Base):
     __tablename__ = 'users'
 
@@ -80,6 +87,8 @@ class user(Base):
     isactive = Column(Integer)
     dietaryrequirements = Column(String, default='Normal')
     agecategory = Column(String, default='Adult')
+    familyid = Column(Integer, ForeignKey('families.familyid', ondelete='SET NULL'), index=True)
+    isfamilyleader = Column(Integer, default=0, server_default='0')
 
     @property
     def serialize(self):
@@ -89,6 +98,11 @@ class user(Base):
     @property
     def canmanageduties(self):
         return self.isadmin == 1 or self.isdutymanager == 1
+
+    #whether this user can see the schedules of the people in their family, mark them absent and change their duties
+    @property
+    def leadsfamily(self):
+        return self.familyid is not None and self.isfamilyleader == 1
 
     #whether this user can create, change, delete and confirm groups and events, and use the group scheduler
     @property
@@ -779,6 +793,10 @@ try:
     if not {'isdutymanager', 'isschedulemanager'} <= {c['name'] for c in sqlalchemy.inspect(engine).get_columns('users')}:
         engine.execute('ALTER TABLE users ADD COLUMN IF NOT EXISTS isdutymanager INTEGER DEFAULT 0, ADD COLUMN IF NOT EXISTS isschedulemanager INTEGER DEFAULT 0')
         log('Added the isdutymanager and isschedulemanager columns to the users table')
+    if not {'familyid', 'isfamilyleader'} <= {c['name'] for c in sqlalchemy.inspect(engine).get_columns('users')}:
+        engine.execute('ALTER TABLE users ADD COLUMN IF NOT EXISTS familyid INTEGER REFERENCES families(familyid) ON DELETE SET NULL, ADD COLUMN IF NOT EXISTS isfamilyleader INTEGER DEFAULT 0')
+        engine.execute('CREATE INDEX IF NOT EXISTS ix_users_familyid ON users (familyid)')
+        log('Added the familyid and isfamilyleader columns to the users table')
     log('Sucessfully synchronised database schema')
 except Exception as ex:
         log('Failed to synchronise database schema with exception: %s.' % ex)

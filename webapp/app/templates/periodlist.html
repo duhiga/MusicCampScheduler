@@ -2,6 +2,37 @@
 {% block title %}Periods - {{ campname }}{% endblock %}
 {% block head %}
 <script src="/js/adminlist.js"></script>
+<script>
+    //what the "Confirm selected periods" and "Unconfirm selected periods" buttons send to the server
+    function buildrequest() {
+        return {
+            periodids: $('.select_period:checked').map(function () { return $(this).val(); }).get()
+        };
+    }
+
+    //the header checkbox follows the periods that the search is showing. The number on the buttons is every selected period, including any that the search is hiding
+    function updateselection() {
+        var shown = $('.searchable:visible .select_period');
+        var checked = shown.filter(':checked').length;
+        $('#select_all').prop({
+            disabled: shown.length == 0,
+            checked: shown.length > 0 && checked == shown.length,
+            indeterminate: checked > 0 && checked < shown.length
+        });
+        var total = $('.select_period:checked').length;
+        $('.selected_count').text(total > 0 ? ' (' + total + ')' : '');
+        $('.period_action').prop('disabled', total == 0);
+    }
+
+    $(document).on('listfiltered', updateselection).ready(function () {
+        updateselection();
+        $('#select_all').change(function () {
+            $('.searchable:visible .select_period').prop('checked', $(this).prop('checked'));
+            updateselection();
+        });
+        $('.select_period').change(updateselection);
+    });
+</script>
 {% endblock %}
 {% block navbar %}
 <li class="w3-opennav w3-right">
@@ -39,26 +70,32 @@
                 </select>
             </div>
         </div>
+        <p>
+            <button type="button" class="w3-btn w3-black submit_button period_action" data-method="POST" data-url="/user/{{ thisuser.logonid }}/periods/confirm/" disabled><i class="fa fa-check save_icon"></i><i class="fa fa-circle-notch fa-spin spin_icon"></i> Confirm selected periods<span class="selected_count"></span></button>
+            <button type="button" class="w3-btn w3-black submit_button period_action" data-method="POST" data-url="/user/{{ thisuser.logonid }}/periods/unconfirm/" disabled><i class="fa fa-undo save_icon"></i><i class="fa fa-circle-notch fa-spin spin_icon"></i> Unconfirm selected periods<span class="selected_count"></span></button>
+        </p>
         <table style="width:100%" class="w3-hoverable tablesorter border-table">
             <thead>
                 <tr>
+                    <th class="no_sort select_cell"><input type="checkbox" id="select_all" aria-label="Select all periods shown" autocomplete="off"></th>
                     <th>Name</th>
                     <th>Day</th>
                     <th>Time</th>
                     <th class="w3-hide-small">Meal</th>
                     <th class="w3-hide-small">Groups</th>
-                    <th class="w3-hide-small">Absent</th>
+                    <th>Confirmed</th>
                 </tr>
             </thead>
             <tbody>
                 {% for p in periods %}
                 <tr class="searchable pointer" data-href="/user/{{ thisuser.logonid }}/editperiod/{{ p.periodid }}/" data-day="{{ p.starttime.date() if p.starttime }}" data-meal="{{ 1 if p.meal == 1 else 0 }}" data-search="{{ p.periodname or '' }} {{ p.starttime.strftime('%A %d %b %H:%M') if p.starttime }}">
+                    <td class="select_cell" style="text-align:center"><input type="checkbox" class="select_period" value="{{ p.periodid }}" aria-label="Select {{ p.periodname or 'Unnamed period' }}{{ p.starttime.strftime(', %A %d %b') if p.starttime }}" autocomplete="off"></td>
                     <td><a href="/user/{{ thisuser.logonid }}/editperiod/{{ p.periodid }}/">{{ p.periodname or 'Unnamed period' }}</a></td>
                     <td data-sort="{{ p.starttime or '' }}">{{ p.starttime.strftime('%a %d %b') if p.starttime }}</td>
                     <td>{{ p.starttime.strftime('%H:%M') if p.starttime }}-{{ p.endtime.strftime('%H:%M') if p.endtime }}</td>
                     <td class="w3-hide-small">{% if p.meal == 1 %}Yes{% else %}No{% endif %}</td>
                     <td class="w3-hide-small">{{ groupcounts.get(p.periodid, 0) }}</td>
-                    <td class="w3-hide-small">{{ absentcounts.get(p.periodid, 0) }}</td>
+                    <td>{% if p.confirmed == 1 %}Yes{% else %}No{% endif %}</td>
                 </tr>
                 {% endfor %}
             </tbody>

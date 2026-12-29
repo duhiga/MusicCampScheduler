@@ -109,11 +109,8 @@ def home(logonid,inputdate='n'):
         #get the person's schedule, an array of objects depending on their state during each period
         schedule = getschedule(session,person,displaydate)
 
-        unscheduled = False
-        for p in schedule:
-            if session.query(group).filter(group.periodid == p.periodid, group.status == "Confirmed", or_(group.ismusical == 1, group.iseveryone == 1)).first() is None:
-                unscheduled = True
-                break
+        #the day is still being scheduled until all of its periods are confirmed
+        unscheduled = any(p.confirmed != 1 for p in getdayperiods(session,displaydate))
 
         #Duties are shown with their period, with a button for each one that this person can sign up for. Once they have enough duties, they
         #aren't offered any more here. A duty they're signed up for gets its own entry in the schedule.
@@ -2234,16 +2231,43 @@ def setgroupstatus(session, thisuser, command):
     flash(message if changed else 'The selected groups were already %sed' % command, 'success')
     return jsonify(message = 'none', url = 'refresh')
 
+#sets whether the scheduling of these periods is finished, and tells the user how many changed. Doesn't touch the groups in them
+def setperiodsconfirmed(session, periodids, confirming):
+    changed = [p for p in lockperiods(session,*periodids) if (p.confirmed == 1) != confirming]
+    for p in changed:
+        p.confirmed = 1 if confirming else 0
+    session.commit()
+    command = 'confirmed' if confirming else 'unconfirmed'
+    flash('%s period%s %s' % (len(changed), '' if len(changed) == 1 else 's', command) if changed else 'Already %s' % command, 'success')
+    return jsonify(message = 'none', url = 'refresh')
+
+#Used by the "Confirm Scheduling" button on the home page. Confirms every period on that day
+@app.route('/user/<logonid>/date/<date>/confirm/', methods=['POST'])
+@schedulepage
+def confirmday(session, thisuser, date):
+    try:
+        day = datetime.datetime.strptime(date, '%Y-%m-%d')
+    except ValueError:
+        raise ValidationError('That is not a valid date.')
+    return setperiodsconfirmed(session, [p.periodid for p in getdayperiods(session,day)], True)
+
+#Used by the list of periods to confirm or unconfirm all of the selected periods
+@app.route('/user/<logonid>/periods/<any(confirm,unconfirm):command>/', methods=['POST'])
+@adminpage
+def setperiodstatus(session, thisuser, command):
+    periodids = [int(p) for p in request.json.get('periodids') or []]
+    if not periodids:
+        raise ValidationError('Select at least one period to %s.' % command)
+    return setperiodsconfirmed(session, periodids, command == 'confirm')
+
 @app.route('/user/<logonid>/periods/')
 @adminpage
 def periodlist(session, thisuser):
     isabsent = func.coalesce(group.groupname, '') == 'absent'
     groupcounts = dict(session.query(group.periodid, func.count(group.groupid)).filter(~isabsent, group.periodid != None).group_by(group.periodid).all())
-    absentcounts = dict(session.query(group.periodid, func.count(groupassignment.groupassignmentid)).join(
-        groupassignment, groupassignment.groupid == group.groupid).filter(isabsent, group.periodid != None).group_by(group.periodid).all())
     periods = session.query(period).order_by(period.starttime, period.endtime).all()
     days = sorted(set(p.starttime.date() for p in periods if p.starttime))
-    return renderadminpage('periodlist.html', thisuser, periods=periods, days=days, groupcounts=groupcounts, absentcounts=absentcounts)
+    return renderadminpage('periodlist.html', thisuser, periods=periods, days=days, groupcounts=groupcounts)
 
 #the times of a period can only be changed while there are no groups in it, apart from the group that holds the people marked absent.
 #If they do change, everyone who was marked absent is taken out, because they were absent for the old times.

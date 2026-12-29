@@ -113,6 +113,8 @@ Dozzle only listens on `127.0.0.1:9999` on the server, so you reach it through a
    - **Schedule Manager** (`isschedulemanager`) can create, edit, delete and confirm groups and events, including small groups and instrumentations, and use the Group Scheduler.
 
    Both columns go at the end of the file, in the order shown in `campers.csv.example`, and can be left out.
+
+   Each day's schedule has a banner saying that it is still being scheduled, until every period on that day is confirmed. When a day is ready, an admin or schedule manager presses **Confirm Scheduling** on the banner, which confirms all of that day's periods. Admins can also confirm and unconfirm any periods on the Periods page. This is separate from confirming groups, and doesn't change them.
 7. Go back to the useradmin page and tick everyone's box using the very top checkbox. Send email invites and you should be all set. If you do this a few days before camp starts, it gives everyone a chance to upload any extra music they are bringing and make a few group requests, so you can schedule day 1.
 
 ## Duties

@@ -16,16 +16,17 @@ def playcount(session, userid):
         period).filter(user.userid == userid, group.ismusical == 1, period.endtime <= datetime.datetime.now()).count()
     return playcount
 
+# the periods on this day, in order. Each one is on the day it starts, even if it ends after midnight
+def getdayperiods(session, date):
+    nextday = date + datetime.timedelta(days=1)
+    return session.query(period).filter(period.starttime >= date, period.starttime < nextday).order_by(period.starttime).all()
+
 # get the information needed to fill in the user's schedule table
 
 
 def getschedule(session, thisuser, date):
-    # find the start of the next day
-    nextday = date + datetime.timedelta(days=1)
-
     schedule = []
-    # Show each period on the day it starts, even if it ends after midnight.
-    for p in session.query(period).filter(period.starttime >= date, period.starttime < nextday).order_by(period.starttime).all():
+    for p in getdayperiods(session, date):
         # try to find a group assignment for the user
         g = session.query(group.groupname, period.starttime, period.endtime, location.locationname, group.groupid, group.ismusical, group.iseveryone, music.musicid,
                           period.periodid, period.periodname, groupassignment.instrumentname, period.meal, group.groupdescription, music.composer, music.musicname, group.musicwritein, group.status).\

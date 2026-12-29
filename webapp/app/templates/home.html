@@ -195,7 +195,11 @@
     <div class="hs-notice">{{ currentannouncement|safe }}</div>
     {% endif %}
     {% if unscheduled %}
-    <div class="hs-notice hs-warn">This day is still being scheduled, so sessions may change.</div>
+    <div class="hs-notice hs-warn"><span>This day is still being scheduled, so sessions may change.</span>
+        {% if thisuser.canmanagegroups %}
+        <button type="button" class="submit_button no-print" data-method="POST" data-url="{{ home }}/date/{{ date.strftime('%Y-%m-%d') }}/confirm/"><i class="fa fa-check save_icon"></i><i class="fa fa-circle-notch fa-spin spin_icon"></i> Confirm Scheduling</button>
+        {% endif %}
+    </div>
     {% endif %}
 
     {% set live = schedule and date.date() == today.date() %}

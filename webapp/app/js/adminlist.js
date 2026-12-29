@@ -19,6 +19,7 @@ $(document).ready(function () {
             shown += show ? 1 : 0;
         });
         $('#number').text(shown);
+        $(document).trigger('listfiltered');
     }
 
     $('#search').on('input', filterlist);
@@ -28,13 +29,21 @@ $(document).ready(function () {
     $(window).on('pageshow', filterlist);
 
     $('.searchable').click(function (e) {
-        if (!$(e.target).closest('a').length) {
+        if (!$(e.target).closest('a, .select_cell').length) {
             window.location = $(this).data('href');
         }
     });
 
     //cells can have a data-sort for when their text doesn't sort properly, like dates
+    //columns with the class "no_sort" on their header can't be sorted
+    var headers = {};
+    $('.tablesorter th').each(function () {
+        if ($(this).hasClass('no_sort')) {
+            headers[$(this).index()] = { sorter: false };
+        }
+    });
     $('.tablesorter').tablesorter({
+        headers: headers,
         textExtraction: function (cell) {
             return cell.getAttribute('data-sort') || $(cell).text();
         }

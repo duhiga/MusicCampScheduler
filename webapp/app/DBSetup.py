@@ -640,6 +640,7 @@ class period(Base):
     endtime = Column(DateTime)
     periodname = Column(String)
     meal = Column(Integer)
+    confirmed = Column(Integer, default=0, server_default='0')     #1 once its scheduling is finished. A day is still being scheduled until all of its periods are confirmed
 
     @property
     def serialize(self):
@@ -797,6 +798,9 @@ try:
         engine.execute('ALTER TABLE users ADD COLUMN IF NOT EXISTS familyid INTEGER REFERENCES families(familyid) ON DELETE SET NULL, ADD COLUMN IF NOT EXISTS isfamilyleader INTEGER DEFAULT 0')
         engine.execute('CREATE INDEX IF NOT EXISTS ix_users_familyid ON users (familyid)')
         log('Added the familyid and isfamilyleader columns to the users table')
+    if 'confirmed' not in [c['name'] for c in sqlalchemy.inspect(engine).get_columns('periods')]:
+        engine.execute('ALTER TABLE periods ADD COLUMN IF NOT EXISTS confirmed INTEGER DEFAULT 0')
+        log('Added the confirmed column to the periods table')
     log('Sucessfully synchronised database schema')
 except Exception as ex:
         log('Failed to synchronise database schema with exception: %s.' % ex)

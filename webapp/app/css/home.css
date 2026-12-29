@@ -37,7 +37,10 @@
 .hs-notice {margin: 0 0 10px; padding: 10px 12px; background: #f1f1f1; overflow-wrap: anywhere;}
 .hs-notice a {text-decoration: underline;}
 .hs-notice.hs-tip {background: #1976d2; color: #fff;}
-.hs-notice.hs-warn {background: #000; color: #fff;}
+.hs-notice.hs-warn {display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; background: #000; color: #fff;}
+.hs-notice.hs-warn span {flex: 1 1 200px;}
+.hs-notice.hs-warn button {padding: 8px 12px; border: 0; background: #fff; color: #000; font: inherit; font-weight: bold; cursor: pointer;}
+.hs-notice.hs-warn button:hover {background: #ddd;}
 .hs-notice.hs-bad {background: #c62828; color: #fff;}
 
 .hs-notice.hs-duty-nag {background: #ffc107; color: #000;}

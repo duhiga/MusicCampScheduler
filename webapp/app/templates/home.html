@@ -285,14 +285,12 @@
                     {% elif state in ('free', 'meal', 'event') %}
                     <button type="button" class="absent_button" data-periodid="{{ p.periodid }}" data-command="confirm"><i class="fa fa-user-times"></i> Mark me absent</button>
                     {% endif %}
-                    <!-- conductors can request small groups or create instrumentation, admins and schedule managers can use the full editor and create public events -->
-                    {% set canconduct = thisuser.isconductor == 1 and date > today %}
-                    {% if canconduct or thisuser.canmanagegroups %}
-                    <p>Create in this period</p>
+                    <!-- conductors can request small groups or create instrumentation from tomorrow onwards. Admins and schedule managers can do it on any day, use the full editor and create public events -->
+                    {% set canconduct = thisuser.canmanagegroups or (thisuser.canconduct and date > today) %}
                     {% if canconduct %}
+                    <p>Create in this period</p>
                     <a href="{{ home }}/grouprequest/conductor/{{ p.periodid }}/"><i class="fa fa-user-friends"></i> Small group</a>
                     <a href="{{ home }}/instrumentation/{{ p.periodid }}/"><i class="fa fa-sliders-h"></i> Instrumentation</a>
-                    {% endif %}
                     {% if thisuser.canmanagegroups %}
                     <a href="{{ home }}/group/new/period/{{ p.periodid }}/edit/"><i class="fa fa-plus"></i> Full group</a>
                     <a href="{{ home }}/publicevent/{{ p.periodid }}/"><i class="fa fa-calendar-plus"></i> Event</a>

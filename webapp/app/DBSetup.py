@@ -95,6 +95,21 @@ class user(Base):
     def canmanagegroups(self):
         return self.isadmin == 1 or self.isschedulemanager == 1
 
+    #whether this user can create small groups and instrumentations for a period, without the limits on group requests
+    @property
+    def canconduct(self):
+        return self.isconductor == 1 or self.canmanagegroups
+
+    #whether this user can sync the music library with the Google sheet
+    @property
+    def cansynclibrary(self):
+        return self.isadmin == 1 or self.isconductor == 1
+
+    #whether this user can change the announcement on everyone's home page
+    @property
+    def canannounce(self):
+        return self.isadmin == 1 or self.isannouncer == 1
+
     #adds this user to a group. The group object passed in must have at least a groupid and periodid
     def addtogroup(self, session, thisgroup, instrumentname=None):
         #check if this user plays this instrument (if an instrument was specified)

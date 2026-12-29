@@ -799,7 +799,7 @@ def syncToGoogleSheets(logonid):
         session = Session()
         thisuser = getuser(session,logonid,True)
         log('MUSICLIBRARY: user firstname:%s lastname:%s method:%s' % (thisuser.firstname, thisuser.lastname, request.method))
-        if thisuser.isconductor != 1:
+        if not thisuser.cansynclibrary:
             
             return 'You do not have permission to view this page'
         else:
@@ -974,8 +974,8 @@ def grouprequest(logonid,periodid=None,musicid=None):
         thisuserinstruments = session.query(instrument).filter(instrument.userid == thisuser.userid, instrument.isactive == 1).all()
         thisuserinstruments_serialized = [i.serialize for i in thisuserinstruments]
 
-        #check if this user is really a conductor and actually requested a conductorpage for a specific period
-        if thisuser.isconductor == 1 and periodid is not None:
+        #check if this user is really allowed to conduct and actually requested a conductorpage for a specific period
+        if thisuser.canconduct and periodid is not None:
             conductorpage = True
             thisperiod = session.query(period).filter(period.periodid == periodid).first()
             if thisperiod is None:
@@ -1298,9 +1298,9 @@ def conductorgrouprequest(logonid,periodid):
         return str(ex)
 
     try:
-        if thisuser.isconductor != 1:
+        if not thisuser.canconduct:
             log('CONDUCTORGROUPREQUEST: user %s %s is not allowed to view this page' % (thisuser.firstname, thisuser.lastname))
-            raise Exception('You are not a conductor and cannot visit this page.')
+            raise Exception('You do not have permission to view this page.')
         else:
             
             return grouprequest(logonid,periodid,None)
@@ -1319,7 +1319,7 @@ def conductorgrouprequest(logonid,periodid):
 def musicgrouprequest(logonid,musicid):
     return grouprequest(logonid,None,musicid)
 
-#This page is used by an "announcer" to edit the announcement that users see when they open their homes
+#This page is used by an "announcer" or an admin to edit the announcement that users see when they open their homes
 @app.route('/user/<logonid>/announcement/', methods=['GET', 'POST'])
 def announcementpage(logonid):
     
@@ -1332,7 +1332,7 @@ def announcementpage(logonid):
         return str(ex)
 
     try:
-        if thisuser.isannouncer != 1:
+        if not thisuser.canannounce:
             
             return 'You do not have permission to view this page'
         else:
@@ -1929,8 +1929,8 @@ def instrumentation(logonid,periodid):
         return str(ex)
 
     try:
-        #check if this user is a conductor, if they are not, deny them.
-        if thisuser.isconductor != 1:
+        #check if this user can conduct, if they can't, deny them.
+        if not thisuser.canconduct:
             return ('You are not allowed to view this page.')
         else:
             #gets the data associated with this period

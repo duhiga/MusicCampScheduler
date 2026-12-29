@@ -108,9 +108,9 @@ Dozzle only listens on `127.0.0.1:9999` on the server, so you reach it through a
 5. Go to `https://yourdomain.com/YourAdminUUIDHere/useradmin/`. You should see all your users.
 6. Log in to an admin user's dashboard (not the Administrator user, which can only do database setup and nothing else) and check that all the periods and configuration uploaded successfully. Using the site as an admin is fairly intuitive: create groups from scratch using the homepage "+Full Group" button, or go to the group scheduling page to automate scheduling for all user requests.
 
-   To share the work, set these on a person's page in user administration, or with a `1` in that column of `campers.csv`:
+   Admins can do everything, so they don't need any of the other roles. To share the work, set these on a person's page in user administration, or with a `1` in that column of `campers.csv`:
    - **Duty Manager** (`isdutymanager`) can do everything an admin can on the Duties page.
-   - **Schedule Manager** (`isschedulemanager`) can create, edit, delete and confirm groups and events, and use the Group Scheduler.
+   - **Schedule Manager** (`isschedulemanager`) can create, edit, delete and confirm groups and events, including small groups and instrumentations, and use the Group Scheduler.
 
    Both columns go at the end of the file, in the order shown in `campers.csv.example`, and can be left out.
 7. Go back to the useradmin page and tick everyone's box using the very top checkbox. Send email invites and you should be all set. If you do this a few days before camp starts, it gives everyone a chance to upload any extra music they are bringing and make a few group requests, so you can schedule day 1.

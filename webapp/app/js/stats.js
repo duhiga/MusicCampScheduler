@@ -122,12 +122,12 @@
     }
 
     // ---- the score ----
-    //Each camp is a piece of music in 5/8: a bar for each day, and a quaver for each of the five periods, which are also the five lines of the stave.
+    //Each camp is a piece of music in 5/8: a bar for each day, and a quaver for each of the five periods. The notes come from harmony.js.
     //It has to add up like real music, so every period without a session is a rest. Beams are grouped 2 + 3, with the break at lunch time.
-    var CLEFS = { treble: 3, alto: 2, bass: 1, percussion: 2 };     //the line that each clef sits on, counting from the top
-    function clefFor(instrument) {
-        return instrument === 'Viola' ? 'alto' : instrument === 'Percussion' ? 'percussion' :
-            ['Cello', 'Doublebass', 'Bassoon', 'Contrabassoon', 'Trombone', 'Euphonium', 'Tuba'].indexOf(instrument) >= 0 ? 'bass' : 'treble';
+    var CLEFS = { treble: 3, alto: 2, bass: 1 };     //the line that each clef sits on, counting from the top
+    //the instrument that the music is written for. It is the same for every year, so that the clef and key signature are too
+    function scoreInstrument() {
+        return data.primary || tally(data.groups.filter(function (g) { return g.played; }), function (g) { return [g.instrument]; })[0].key;
     }
     //which of the five periods a session is in. Extra periods, like "Period 2.5", go with the nearest one
     var STARTS = [540, 645, 900, 975, 1170];
@@ -141,7 +141,7 @@
     function score(years) {
         var phone = window.innerWidth <= 600;
         var width = Math.max(300, content.clientWidth - (phone ? 28 : 44));
-        var sp = year === 'all' ? (phone ? 5.5 : 8) : (phone ? 7 : 11);      //the space between two lines, which everything else is measured in
+        var sp = year === 'all' ? (phone ? 5.5 : 8) : (phone ? 6.5 : 11);      //the space between two lines, which everything else is measured in
         var labelled = year === 'all', left = labelled && !phone ? 54 : 1;
         var ink = 'var(--ink)', y = 0, out = '';
 
@@ -155,22 +155,44 @@
         }
 
         years.forEach(function (yr) {
-            var days = [], last = yr.current && data.today < yr.end ? data.today : yr.end;
-            for (var d = new Date(yr.start + 'T12:00:00Z'); d <= new Date(last + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)) { days.push(d.toISOString().slice(0, 10)); }
+            var days = [], last = yr.current && data.today < yr.end ? data.today : yr.end, campDays = 0;
+            for (var d = new Date(yr.start + 'T12:00:00Z'); d <= new Date(yr.end + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)) {
+                campDays++;
+                if (d.toISOString().slice(0, 10) <= last) { days.push(d.toISOString().slice(0, 10)); }
+            }
             var played = data.groups.filter(function (g) { return g.played && g.year === yr.year; });
-            var clef = clefFor(tally(played, function (g) { return [g.instrument]; })[0].key);
+            //the music finishes with a perfect cadence on the last two beats that anyone at the camp has played, which is the same for everyone
+            var ending = unique(data.sessions.filter(function (s) { return s.year === yr.year; }).map(beatOf).filter(function (b) { return b >= 0; }))
+                .sort(function (a, b) { return a - b; }).slice(-2);
+            function beatOf(g) {
+                var day = days.indexOf(g.start.slice(0, 10));
+                return day < 0 ? -1 : day * HARMONY.BEATS + periodOf(g).slot;
+            }
+            var part = HARMONY.part(yr.year, campDays, scoreInstrument(), data.name, ending), clef = part.clef;
+            var signature = HARMONY.signature(clef, part.fifths);
 
-            //break the music into as many lines as it takes to fit
-            var clefWidth = 3.6 * sp, timeWidth = 2.6 * sp;
-            var fits = Math.max(1, Math.floor((width - left - clefWidth - timeWidth - sp) / (10.4 * sp)));
-            var perLine = Math.ceil(days.length / Math.ceil(days.length / fits));
-            var bar = (width - left - clefWidth - timeWidth - sp) / perLine;
+            //break the music into as many lines as it takes to fit, always between phrases so that each line ends with a cadence
+            var keyStart = left + 3.6 * sp, clefWidth = (3.6 + (signature.length ? signature.length * 1.05 + 0.5 : 0)) * sp, timeWidth = 2.6 * sp;
+            var fits = Math.floor((width - left - clefWidth - timeWidth - sp) / (10.4 * sp));
+            var phrases = HARMONY.phrases(campDays), done = 0;
+            phrases = phrases.map(function (length) { var shown = Math.min(length, days.length - done); done += shown; return shown; }).filter(function (length) { return length > 0; });
+            function breakLines(most) {
+                return phrases.reduce(function (lines, length) {
+                    if (lines.length && lines[lines.length - 1] + length <= most) { lines[lines.length - 1] += length; } else { lines.push(length); }
+                    return lines;
+                }, []);
+            }
+            var lines = breakLines(fits);
+            //make the lines as even as they can be
+            for (var most = fits - 1; most > 0 && breakLines(most).length === lines.length; most--) { lines = breakLines(most); }
+            var bar = (width - left - clefWidth - timeWidth - sp) / Math.max.apply(null, lines);
 
             if (labelled && phone) {
                 y += 24;
                 out += '<text class="yearname" x="0" y="' + (y - 2) + '" data-year="' + yr.year + '">' + yr.year + '</text>';
             }
-            for (var from = 0; from < days.length; from += perLine) {
+            var from = 0;
+            lines.forEach(function (perLine) {
                 var top = y + 3.1 * sp, bottom = top + 4 * sp;
                 var shown = days.slice(from, from + perLine);
                 var x = left + clefWidth + (from ? 0 : timeWidth);
@@ -178,6 +200,7 @@
                 if (labelled && !phone && !from) { out += '<text class="yearname" x="0" y="' + (top + 2 * sp + 6) + '" data-year="' + yr.year + '">' + yr.year + '</text>'; }
                 for (var l = 0; l < 5; l++) { out += line(left, top + l * sp, right, top + l * sp, 1, 'stave'); }
                 out += glyph(clef, left + 0.5 * sp, top + CLEFS[clef] * sp, ink);
+                signature.forEach(function (p, i) { out += glyph(part.fifths > 0 ? 'sharp' : 'flat', keyStart + i * 1.05 * sp, top + (8 - p) * sp / 2, ink); });
                 if (!from) { out += glyph('five', left + clefWidth, top + sp, ink) + glyph('eight', left + clefWidth, top + 3 * sp, ink); }
 
                 shown.forEach(function (day, i) {
@@ -187,14 +210,15 @@
                     if (ends && i === shown.length - 1 && last === yr.end) {
                         out += line(right - 0.95 * sp, top, right - 0.95 * sp, bottom, 0.16 * sp) + line(right - 0.25 * sp, top, right - 0.25 * sp, bottom, 0.5 * sp);
                     } else { out += line(start + bar, top, start + bar, bottom, 0.16 * sp); }
-                    out += drawBar(played.filter(function (g) { return g.start.slice(0, 10) === day; }), start, top, bar);
+                    out += drawBar(played.filter(function (g) { return g.start.slice(0, 10) === day; }), start, top, bar, part, (from + i) * HARMONY.BEATS);
                 });
                 y = bottom + 2.5 * sp + 14;
-            }
+                from += perLine;
+            });
         });
 
-        //one day: five quavers' worth of notes and rests
-        function drawBar(groups, start, top, bar) {
+        //one day: five quavers' worth of notes and rests. first is the number of its first beat in the part
+        function drawBar(groups, start, top, bar, part, first) {
             var middle = top + 2 * sp, html = '';
             if (!groups.length) { return glyph('barrest', start + bar / 2 - 0.57 * sp, top + sp, 'var(--rest)'); }
             var slots = [null, null, null, null, null], graces = [];
@@ -204,20 +228,22 @@
                     //a second session in the same period can't take up any time, so it is a grace note
                     if (slots[n.slot]) { graces.push(n); slots[n.slot].graced = true; } else { slots[n.slot] = n; }
                 });
+            function noteY(position) { return top + (8 - position) * sp / 2; }
             function slotX(s) { return start + 1.3 * sp + s * (bar - 1.9 * sp) / 5; }
             slots.forEach(function (n, s) {
-                if (n) { n.x = slotX(s); n.y = top + s * sp; } else { html += glyph('rest', slotX(s) + 0.1 * sp, middle, 'var(--rest)'); }
+                if (n) { n.x = slotX(s); n.y = noteY(part.notes[first + s]); } else { html += glyph('rest', slotX(s) + 0.1 * sp, middle, 'var(--rest)'); }
             });
             [[0, 1], [2, 3, 4]].forEach(function (beat) {
                 var runs = [[]];
                 beat.forEach(function (s) { if (slots[s]) { runs[runs.length - 1].push(slots[s]); } else { runs.push([]); } });
                 runs.filter(function (r) { return r.length; }).forEach(function (run) {
-                    //stems go down from the middle line and above, and up from below it
-                    var up = run[run.length - 1].slot > 2, sign = up ? -1 : 1;
+                    //the note furthest from the middle line decides which way the stems go
+                    var ends = run.map(function (n) { return n.y - middle; });
+                    var up = Math.max.apply(null, ends) > -Math.min.apply(null, ends), sign = up ? -1 : 1;
                     var a = run[0], b = run[run.length - 1], slope = 0, tip = 0;
                     run.forEach(function (n) { n.stem = n.x + (up ? 1.12 : 0.06) * sp; });
                     if (run.length > 1) {
-                        slope = Math.min(sp, b.y - a.y) / (b.stem - a.stem);
+                        slope = Math.max(-sp, Math.min(sp, (b.y - a.y) / 2)) / (b.stem - a.stem);
                         var ys = run.map(function (n) { return n.y + sign * 2.9 * sp - slope * (n.stem - a.stem); });
                         tip = Math[up ? 'min' : 'max'].apply(null, ys);
                         var end = tip + slope * (b.stem - a.stem), thick = -sign * 0.5 * sp, over = 0.06 * sp;
@@ -234,7 +260,7 @@
                 });
             });
             graces.forEach(function (n, i) {
-                var gx = slotX(n.slot) - (1.15 + 0.9 * i) * sp, gy = top + n.slot * sp, stem = gx + 0.68 * sp;
+                var gx = slotX(n.slot) - (1.15 + 0.9 * i) * sp, gy = noteY(part.grace(first + n.slot)), stem = gx + 0.68 * sp;
                 html += note(n, line(stem, gy, stem, gy - 1.7 * sp, 0.1 * sp) + glyph('flagup', stem, gy - 1.7 * sp, ink, 0.55) + line(stem - 0.5 * sp, gy - 0.7 * sp, stem + 0.55 * sp, gy - 1.5 * sp, 0.1 * sp) +
                     glyph('head', gx, gy, 'var(--' + family(n.g.instrument) + ')', 0.62), gx - 0.1 * sp, gy - 2.2 * sp, 0.95 * sp, 2.7 * sp);
             });
@@ -296,7 +322,9 @@
         var filtered = played.filter(matches);
         var chip = filter ? '<button class="st-filter no-print" data-clear="1">' + esc(filter.label) + ': ' + plural(filtered.length, 'session') + ' <span aria-hidden="true">✕</span><span class="w3-hide">Clear</span></button>' : '';
         out += card(year === 'all' ? 'Your camps, as music' : 'Your camp, as music',
-            'In 5/8: a bar for each day, and a quaver for each of the five periods, which run down the stave from the top line. Notes are sessions you played and rests are periods you had off. Select a note for details, or anything in the lists below to pick out its notes.',
+            'This is real music, and you can play it with other people. ' + (data.primary ? 'Your part is written for ' + esc(instrumentName(data.primary).toLowerCase()) + ', your main instrument. ' : '') +
+            'Get some friends to open their own stats page, choose the same camp, and all start together: everyone’s part follows the same chords. ' +
+            'It is in 5/8, with a bar for each day and a quaver for each of the five periods. Notes are sessions you played and rests are periods you had off. Select a note for details, or anything in the lists below to pick out its notes.',
             score(year === 'all' ? data.years.filter(function (y) { return y.plays; }) : [info]) + familyLegend(unique(played.map(function (g) { return family(g.instrument); })), hasGraces(played) ? 'graces' : true), 'wide', chip);
 
         //how much

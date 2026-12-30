@@ -162,7 +162,7 @@ def getstats(session, thisuser, now=None):
                     if userid in people:
                         campsplayed[people[userid]['key']].add(year)
                 sessions.append({
-                    'year': year, 'start': g['start'].isoformat(), 'name': g['name'], 'size': len(g['players']), 'large': g['large'],
+                    'year': year, 'start': g['start'].isoformat(), 'period': g['period'], 'name': g['name'], 'size': len(g['players']), 'large': g['large'],
                     'works': workids, 'composers': composerids, 'mine': mine is not False,
                     'instruments': sorted(set(i for userid, i in g['players'] if i))
                 })

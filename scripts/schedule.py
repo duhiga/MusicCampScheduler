@@ -3,6 +3,7 @@
 
 Commands that change something only show what they would do, unless --apply is given.
 Groups are left unconfirmed. Only the confirm command confirms them, and nothing here changes a group once it is confirmed.
+People that someone else seated are never moved, unless they are named with --with-permission.
 
 Nothing about a particular camp belongs in this file. Instruments, templates, periods and locations come from the database,
 and anything else a camp wants comes from the rules in its guide (see Rules in campdb.py).
@@ -19,6 +20,9 @@ from campdb import Rules, ToolError, clean, connect, latestbackup, parsenow, tak
 
 ACTOR = types.SimpleNamespace(userid=None, firstname='AI', lastname='scheduler')
 CREATED = 'Created the group'
+# these go in the history, so that a place a person asked for is still treated as theirs the next time this runs
+PERMITTED = 'With permission from a person, moved: '
+GROUPPERMITTED = 'Moved the group with permission from a person'
 
 
 class Camp:
@@ -255,6 +259,11 @@ def showgroup(camp, g, indent='  '):
         say('%s    EMPTY CHAIRS: %s' % (indent, ', '.join('%s x%s' % e for e in empty.items())))
     if forperson(camp, g):
         say('%s    To be chosen by a person: %s' % (indent, ', '.join(forperson(camp, g))))
+    if roster and g.periodid and g.status != 'Confirmed':
+        ourseats = seatedbytool(camp, g)
+        theirs = [camp.name(u) for u, i in camp.seats[g.groupid] if u not in ourseats]
+        if theirs:
+            say('%s    Seated by a person, so ask before moving: %s' % (indent, 'everyone' if not ourseats else ', '.join(theirs)))
 
 
 def forperson(camp, g):
@@ -329,6 +338,7 @@ def requests(camp, args):
     tallies = camp.tallies(date)
     playdays = sorted({p.starttime.date() for p in camp.periods.values() if camp.playing(p)})
     shown = waiting(camp)
+    ourseats = {}     # groupid: the people this tool seated
     say('%s requests are waiting. Oldest first.' % len(shown))
     for g in shown:
         seated = camp.seats[g.groupid]
@@ -356,8 +366,13 @@ def requests(camp, args):
                 other = camp.busy.get((p.periodid, u))
                 if not camp.here(u, p):
                     blocked.append('%s is not at camp' % camp.name(u))
+                elif other is not None and other.groupname == 'absent':
+                    blocked.append('%s is absent' % camp.name(u))
                 elif other is not None:
-                    blocked.append('%s is %s' % (camp.name(u), 'absent' if other.groupname == 'absent' else 'in %s #%s%s' % (other.groupname, other.groupid, ' (confirmed)' if other.status == 'Confirmed' else '')))
+                    if other.groupid not in ourseats:
+                        ourseats[other.groupid] = seatedbytool(camp, other)
+                    why = ' (confirmed)' if other.status == 'Confirmed' else '' if u in ourseats[other.groupid] else ' (seated by a person, so ask before moving)'
+                    blocked.append('%s is in %s #%s%s' % (camp.name(u), other.groupname, other.groupid, why))
             if g.musicid and any(o.musicid == g.musicid for o in camp.groupsin(p)):
                 blocked.append('the music is being used')
             if blocked:
@@ -598,19 +613,79 @@ class Change:
         self.camp.groups[g.groupid] = g
         return g
 
-    def finish(self, note, confirming=False):
+    def finish(self, *notes, confirming=False):
         session = self.camp.session
         session.flush()
         for g in self.groups:
             if g.status == 'Confirmed' and not confirming:
                 raise ToolError('Only the confirm command can confirm a group.')
             g.version = (g.version or 0) + 1
-            g.addhistory(session, ACTOR, self.before[g.groupid], [note])
+            g.addhistory(session, ACTOR, self.before[g.groupid], notes)
         session.flush()
 
 
 def ours(entry):
     return entry['user'] == '%s %s' % (ACTOR.firstname, ACTOR.lastname)
+
+
+def seatedbytool(camp, g):
+    """The people in a group that this tool chose. If the history doesn't clearly say so, they count as seated by a person."""
+    log = g.gethistory(camp.session)
+    found = set()
+    # nobody else has ever touched the group
+    onlyours = bool(log) and CREATED in log[-1]['changes'] and all(ours(e) for e in log)
+    for u, i in camp.seats[g.groupid]:
+        name = '%s %s' % (camp.users[u].firstname or '', camp.users[u].lastname or '')
+        # the history only has names, so it can't tell apart two people who share one
+        if camp.fullname(camp.users[u]) in camp.duplicates:
+            if onlyours and not any(line.startswith(PERMITTED) and name in line[len(PERMITTED):].split(', ') for e in log for line in e['changes']):
+                found.add(u)
+            continue
+        for e in log:     # newest first, so this stops at whoever last chose this place
+            if any(line.startswith(PERMITTED) and name in line[len(PERMITTED):].split(', ') for line in e['changes']):
+                break
+            if any(line.startswith('Moved %s from ' % name) for line in e['changes']) and not ours(e):
+                break
+            if any(line.startswith('Added ') and name in [x.rpartition(' (')[0] or x for x in line[6:].split(', ')] for line in e['changes']):
+                if ours(e):
+                    found.add(u)
+                break
+    return found
+
+
+def placedbytool(camp, g):
+    """Whether this tool chose the period that a group is in."""
+    for e in g.gethistory(camp.session):
+        if any(line.startswith(('Period set to ', 'Period changed from ')) for line in e['changes']):
+            return ours(e) and GROUPPERMITTED not in e['changes']
+    return False
+
+
+def permission(camp, args, moving):
+    """Reads --with-permission. Returns who it names, and the line for the history."""
+    permitted = [camp.findperson(x) for x in dict.fromkeys(args.with_permission or [])]
+    for u in permitted:
+        if u not in moving:
+            raise ToolError('--with-permission names %s, but this does not move them.' % camp.name(u))
+    names = ['%s %s' % (camp.users[u].firstname or '', camp.users[u].lastname or '') for u in permitted]
+    return permitted, [PERMITTED + ', '.join(names)] if names else []
+
+
+def protect(camp, seats, permitted=()):
+    """Refuses to take people out of a place that a person gave them. Seats is a list of (group, userid)."""
+    theirs = ['%s in #%s %s' % (camp.name(u), g.groupid, g.groupname) for g, u in seats
+              if u not in permitted and any(x == u for x, i in camp.seats[g.groupid]) and u not in seatedbytool(camp, g)]
+    if theirs:
+        raise ToolError('A person seated %s. Leave them there, or ask the person you are working for. If they agree, add --with-permission "NAME" for each one.' % ', '.join(theirs))
+
+
+def protectgroup(camp, g, permitted):
+    """Refuses to move a whole group out of a period that a person put it in. Returns the lines for the history."""
+    if not g.periodid or placedbytool(camp, g):
+        return []
+    if not permitted:
+        raise ToolError('A person put #%s %s in %s. Leave it there, or ask the person you are working for. If they agree, add --move-with-permission.' % (g.groupid, g.groupname, camp.label(camp.periods[g.periodid])))
+    return [GROUPPERMITTED]
 
 
 def check(camp, g):
@@ -807,6 +882,7 @@ def schedule(camp, args):
     p = camp.findperiod(args.period)
     change = Change(camp, [camp.findgroup(args.group)], [p])
     g = change.groups[0]
+    notes = protectgroup(camp, g, args.move_with_permission)
     if beginners(camp, g):
         raise ToolError('%s below level %s, so a person has to schedule this group.' % (' and '.join(beginners(camp, g)) + (' is' if len(beginners(camp, g)) == 1 else ' are'), camp.rules.lowest_level))
     for u, i in camp.seats[g.groupid]:
@@ -825,7 +901,7 @@ def schedule(camp, args):
     setlocation(camp, g, camp.findlocation(args.location))
     if args.fill and camp.empty(g):
         dofill(camp, g, readpasses(args), exclude=excluded(camp, args))
-    change.finish('Scheduled the group')
+    change.finish('Scheduled the group', *notes)
     showgroup(camp, g)
 
 
@@ -836,21 +912,28 @@ def unschedule(camp, args):
     log = g.gethistory(camp.session)
     if log and ours(log[-1]) and CREATED in log[-1]['changes']:
         raise ToolError('This group was made by this tool, not requested by anyone. Use "delete" instead.')
-    added = {n for e in log if ours(e) for line in e['changes'] if line.startswith('Added ') for n in re.findall(r'(?:^|, )(.+?) \(\w+\)', line[6:])}
+    notes = protectgroup(camp, g, args.move_with_permission)
+    added = seatedbytool(camp, g)
     for u, i in list(camp.seats[g.groupid]):
-        if '%s %s' % (camp.users[u].firstname or '', camp.users[u].lastname or '') in added:
+        if u in added and i not in camp.rules.leave_empty:
             removeseat(camp, g, u)
+        elif camp.fullname(camp.users[u]) in camp.duplicates:
+            say('  %s was left in, because someone else has the same name and the history does not say which of them was added.' % camp.name(u))
     if any(ours(e) and line.startswith('Removed ') for e in log for line in e['changes']):
         say('  Someone was taken out of this group earlier. Check its history with "group %s" and add them back if they should be in it.' % g.groupid)
     g.periodid = None
     g.locationid = None
-    change.finish('Took the group back out of the schedule')
+    change.finish('Took the group back out of the schedule', *notes)
     showgroup(camp, g)
 
 
 def edit(camp, args):
     change = Change(camp, [camp.findgroup(args.group)])
     g = change.groups[0]
+    removing = [camp.findperson(x) for x in args.remove or []]
+    adding = [camp.seat(x) for x in args.add or []]
+    permitted, notes = permission(camp, args, removing + [u for u, i in adding])
+    protect(camp, [(g, u) for u in removing], permitted)
     if args.name:
         g.groupname = args.name
     if args.description is not None:
@@ -863,15 +946,15 @@ def edit(camp, args):
         setmusic(camp, g, args.music)
     if args.writein is not None:
         g.musicwritein = args.writein or None
-    for text in args.remove or []:
-        removeseat(camp, g, camp.findperson(text))
+    for u in removing:
+        removeseat(camp, g, u)
     if args.chairs:
         setchairs(camp, g, camp.readchairs(args.chairs))
-    for text in args.add or []:
-        addseat(camp, g, *camp.seat(text))
+    for u, i in adding:
+        addseat(camp, g, u, i)
     if args.location or (g.locationid and args.chairs):
         setlocation(camp, g, camp.findlocation(args.location) if args.location else camp.locations[g.locationid])
-    change.finish('Edited the group')
+    change.finish('Edited the group', *notes)
     showgroup(camp, g)
 
 
@@ -886,11 +969,13 @@ def swap(camp, args):
         raise ToolError('They are in the same group.')
     change = Change(camp, [g for g in groups if g is not None])
     groups = [camp.busy.get((p.periodid, u)) for u in (a, b)]
+    permitted, notes = permission(camp, args, [a, b])
+    protect(camp, [(g, u) for g, u in zip(groups, (a, b)) if g is not None], permitted)
     chairs = [removeseat(camp, g, u) if g is not None else None for g, u in zip(groups, (a, b))]
     for g, u, i in ((groups[0], b, chairs[0]), (groups[1], a, chairs[1])):
         if g is not None:
             addseat(camp, g, u, i)
-    change.finish('Swapped %s and %s' % (camp.name(a), camp.name(b)))
+    change.finish('Swapped %s and %s' % (camp.name(a), camp.name(b)), *notes)
     for g in change.groups:
         showgroup(camp, g)
 
@@ -903,6 +988,8 @@ def delete(camp, args):
     # the oldest entry has to be us creating it: a group from before histories were kept may only have our entries
     if not log or not ours(log[-1]) or CREATED not in log[-1]['changes'] or not all(ours(e) for e in log):
         raise ToolError('Only groups that were made by this tool, and not changed by anyone else, can be deleted.')
+    seated = [u for u, i in camp.seats[g.groupid]]
+    protect(camp, [(g, u) for u in seated], permission(camp, args, seated)[0])
     say('Deleting #%s %s and its %s players' % (g.groupid, g.groupname, len(camp.seats[g.groupid])))
     g.delete(camp.session)
 
@@ -957,6 +1044,12 @@ def arguments():
         c.add_argument('--any-instrument', action='store_true', help='let people play secondary instruments too')
         c.add_argument('--exclude', action='append', metavar='NAME', help='never pick this person')
 
+    def permitting(c):
+        c.add_argument('--with-permission', action='append', metavar='NAME', help='move this person even though someone else seated them. Only for when a person has asked for or agreed to it. Can be repeated')
+
+    def permittinggroup(c):
+        c.add_argument('--move-with-permission', action='store_true', help='move the group even though a person put it in its period. Only for when a person has asked for or agreed to it')
+
     for name, function, help in (
             ('day', day, 'every period of a day: groups, who is absent, free locations'),
             ('requests', requests, 'the waiting requests, and where each fits in the day'),
@@ -1010,7 +1103,8 @@ def arguments():
     c.add_argument('--location', required=True)
     c.add_argument('--fill', action='store_true', help='autofill the empty chairs')
     filling(c)
-    add('unschedule', unschedule, 'undo "schedule"', 'group', writes=True)
+    permittinggroup(c)
+    permittinggroup(add('unschedule', unschedule, 'undo "schedule"', 'group', writes=True))
     c = add('edit', edit, 'change an unconfirmed group', 'group', writes=True)
     c.add_argument('--name')
     c.add_argument('--description')
@@ -1022,9 +1116,10 @@ def arguments():
     c.add_argument('--writein')
     c.add_argument('--remove', action='append', metavar='NAME')
     c.add_argument('--add', action='append', metavar='NAME:INSTRUMENT')
-    add('swap', swap, 'swap two people in a period. One of them can be free', 'period', 'first', 'second', writes=True)
+    permitting(c)
+    permitting(add('swap', swap, 'swap two people in a period. One of them can be free', 'period', 'first', 'second', writes=True))
     add('confirm', confirm, 'confirm groups. Only for when a person has asked for it', writes=True).add_argument('group', nargs='+', type=int)
-    add('delete', delete, 'delete a group that this tool made', 'group', writes=True)
+    permitting(add('delete', delete, 'delete a group that this tool made', 'group', writes=True))
     return parser.parse_args()
 
 

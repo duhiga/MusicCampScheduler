@@ -34,6 +34,7 @@ What it guarantees:
 - Changes are only shown, not saved, unless you add `--apply`.
 - Nothing is saved unless there is a backup of the same database from the last 12 hours. If there isn't one, it takes one first.
 - Only `confirm` confirms a group, and nothing changes a group once it is confirmed. To unconfirm one, use the website. It only deletes groups that it made itself.
+- It only moves people that it seated itself, going by the group's history. Anyone seated by a person, whether an admin or in a request, stays where they are unless they are named with `--with-permission "Name"`. In the same way, a group that a person put in a period stays there without `--move-with-permission`. If the history doesn't say, it counts as a person's choice.
 - It follows the camp's own rules (below), and won't save anything if it can't find them.
 - It makes the same checks as the website, takes the same locks and writes to the group history as "AI scheduler", so it is safe to use while people are on the site.
 - It won't run against a database whose tables don't match this version of the code.

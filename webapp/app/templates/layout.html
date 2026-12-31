@@ -248,6 +248,7 @@
             //class="submit_button"
             //data-method="POST" (or "DELETE")
             //optional: data-submittype="Whatever you like" this is used to pass extra info about the button type to the server
+            //optional, only for DELETE: data-confirm is the question to ask first, and data-request is JSON to send to the server
             $(".submit_button").click(function () {
                 if (!isClicked) {
                     isClicked = true;
@@ -257,9 +258,9 @@
                     $('.spin_icon').show();
 
                     if ($(this).data('method') == 'DELETE') {
-                        var r = confirm('Are you sure you want to delete?');
+                        var r = confirm($(this).data('confirm') || 'Are you sure you want to delete?');
                         if (r == true) {
-                            sendtoserver($(this).attr('id'),'DELETE');
+                            sendtoserver($(this).data('request') || $(this).attr('id'),'DELETE');
                         }
                         else {
                             $('.spin_icon').hide();

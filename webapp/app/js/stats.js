@@ -154,6 +154,9 @@
             return '<line x1="' + n1(x1) + '" y1="' + n1(y1) + '" x2="' + n1(x2) + '" y2="' + n1(y2) + '"' + (cls ? ' class="' + cls + '"' : ' stroke="var(--ink)"') + ' stroke-width="' + n1(w) + '"/>';
         }
 
+        //the user can't open a year that they didn't play in, the same as the buttons at the top of the page
+        function yearLink(yr) { return yr.plays || yr.current ? ' data-year="' + yr.year + '"' : ''; }
+
         years.forEach(function (yr) {
             var days = [], last = yr.current && data.today < yr.end ? data.today : yr.end, campDays = 0;
             for (var d = new Date(yr.start + 'T12:00:00Z'); d <= new Date(yr.end + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)) {
@@ -189,7 +192,7 @@
 
             if (labelled && phone) {
                 y += 24;
-                out += '<text class="yearname" x="0" y="' + (y - 2) + '" data-year="' + yr.year + '">' + yr.year + '</text>';
+                out += '<text class="yearname" x="0" y="' + (y - 2) + '"' + yearLink(yr) + '>' + yr.year + '</text>';
             }
             var from = 0;
             lines.forEach(function (perLine) {
@@ -197,7 +200,7 @@
                 var shown = days.slice(from, from + perLine);
                 var x = left + clefWidth + (from ? 0 : timeWidth);
                 var right = x + shown.length * bar, ends = from + perLine >= days.length;
-                if (labelled && !phone && !from) { out += '<text class="yearname" x="0" y="' + (top + 2 * sp + 6) + '" data-year="' + yr.year + '">' + yr.year + '</text>'; }
+                if (labelled && !phone && !from) { out += '<text class="yearname" x="0" y="' + (top + 2 * sp + 6) + '"' + yearLink(yr) + '>' + yr.year + '</text>'; }
                 for (var l = 0; l < 5; l++) { out += line(left, top + l * sp, right, top + l * sp, 1, 'stave'); }
                 out += glyph(clef, left + 0.5 * sp, top + CLEFS[clef] * sp, ink);
                 signature.forEach(function (p, i) { out += glyph(part.fifths > 0 ? 'sharp' : 'flat', keyStart + i * 1.05 * sp, top + (8 - p) * sp / 2, ink); });
@@ -325,7 +328,8 @@
             'This is real music, and you can play it with other people. ' + (data.primary ? 'Your part is written for ' + esc(instrumentName(data.primary).toLowerCase()) + ', your main instrument. ' : '') +
             'Get some friends to open their own stats page, choose the same camp, and all start together: everyone’s part follows the same chords. ' +
             'It is in 5/8, with a bar for each day and a quaver for each of the five periods. Notes are sessions you played and rests are periods you had off. Select a note for details, or anything in the lists below to pick out its notes.',
-            score(year === 'all' ? data.years.filter(function (y) { return y.plays; }) : [info]) + familyLegend(unique(played.map(function (g) { return family(g.instrument); })), hasGraces(played) ? 'graces' : true), 'wide', chip);
+            //years that the user wasn't at are still there, as a bar of rest for each day
+            score(year === 'all' ? data.years.filter(function (y) { return y.groups; }) : [info]) + familyLegend(unique(played.map(function (g) { return family(g.instrument); })), hasGraces(played) ? 'graces' : true), 'wide', chip);
 
         //how much
         if (year === 'all') {

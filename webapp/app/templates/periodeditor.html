@@ -68,6 +68,11 @@
             <p>You have changed the times of this period. When you submit, any absent markings for this period will be removed{% if absentcount %} ({{ absentcount }} right now){% endif %}. Anyone who is still absent will have to mark themselves absent again.</p>
         </div>
         {% endif %}
+        {% if thisperiod.periodid is not none %}
+        {% set label = 'period' %}
+        {% set alsodeleted = ([absentcount ~ ' absent marking' ~ ('' if absentcount == 1 else 's')] if absentcount else []) + ([dutycount ~ (' duty' if dutycount == 1 else ' duties')] if dutycount else []) %}
+        {% include 'deletesection.html' %}
+        {% endif %}
     </div>
 </div>
 {% endblock %}

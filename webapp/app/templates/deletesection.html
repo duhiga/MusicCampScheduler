@@ -1,0 +1,22 @@
+{# The delete button at the bottom of the pages that edit periods, locations and group templates.
+   label: what is being deleted. groups: the groups that will be deleted with it. alsodeleted: anything else that will be, in words #}
+{% set count = groups|default([])|length %}
+{% set extras = alsodeleted|default([]) %}
+{% set losses = ([count ~ ' group' ~ ('' if count == 1 else 's')] if count else []) + extras %}
+<h3>Delete {{ label|title }}</h3>
+{% if losses %}
+<div class="w3-panel w3-red">
+    <h3>Warning</h3>
+    {% if count %}
+    <p>
+        Deleting this {{ label }} will also delete every group that uses it, including any that have already been played:
+        {% for g in groups %}<a href="/user/{{ thisuser.logonid }}/group/{{ g.groupid }}/">{{ g.groupname or 'Unnamed group' }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+    </p>
+    {% endif %}
+    {% if extras %}<p>{{ 'It' if count else 'Deleting this ' ~ label }} will also delete {{ extras|join(' and ') }}.</p>{% endif %}
+</div>
+{% endif %}
+<p>
+    <button type="button" class="w3-btn w3-red submit_button" data-method="DELETE" data-request="{{ {'groupids': groups|default([])|map(attribute='groupid')|list}|tojson|forceescape }}"
+        data-confirm="Delete this {{ label }}?{% if losses %} This will also delete {{ (losses[:-1]|join(', ') ~ ' and ' if losses|length > 1 else '') ~ losses[-1] }}.{% endif %} This can't be undone."><i class="fa fa-trash save_icon"></i><i class="fa fa-circle-notch fa-spin spin_icon"></i> Delete {{ label|title }}</button>
+</p>

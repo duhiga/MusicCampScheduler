@@ -44,6 +44,10 @@
             </div>
             {% endfor %}
         </div>
+        {% if thislocation.locationid is not none and not isreserved %}
+        {% set label = 'location' %}
+        {% include 'deletesection.html' %}
+        {% endif %}
     </div>
 </div>
 {% endblock %}

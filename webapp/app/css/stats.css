@@ -68,7 +68,8 @@
 .st-score { display: block; width: 100%; }
 .st-score .stave { stroke: #a9a69a; stroke-width: 1; }
 .st-score text { font-family: Roboto, sans-serif; font-size: 11px; fill: var(--muted); }
-.st-score .yearname { font-family: 'Abril Fatface', Georgia, serif; font-size: 18px; fill: var(--ink); cursor: pointer; }
+.st-score .yearname { font-family: 'Abril Fatface', Georgia, serif; font-size: 18px; fill: var(--ink); }
+.st-score .yearname[data-year] { cursor: pointer; }
 .st-note { cursor: pointer; }
 .st-note:hover rect { fill: rgba(255, 210, 31, .55); }
 .st-dim { opacity: .13; }

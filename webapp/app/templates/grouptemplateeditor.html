@@ -67,6 +67,10 @@
             </div>
             {% endfor %}
         </div>
+        {% if thistemplate.grouptemplateid is not none %}
+        {% set label = 'group template' %}
+        {% include 'deletesection.html' %}
+        {% endif %}
     </div>
 </div>
 {% endblock %}

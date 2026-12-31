@@ -2190,6 +2190,19 @@ def finishedit(session, thisuser, listpage, message):
     flash(message, 'success')
     return jsonify(message = 'none', url = '/user/%s/%s/' % (thisuser.logonid, listpage))
 
+#deletes the groups that are using a period or location, which has to be locked already so that no more can be added. Doesn't commit.
+#expected is the groupids that the user was warned about. If there are any others now, nothing is deleted. Returns how many groups were deleted
+def deletegroupsusing(session, groups, expected):
+    unexpected = [g for g in groups if g.groupid not in (expected or [])]
+    if unexpected:
+        raise ConflictError('Nothing was deleted, because more groups have been added since you opened this page: %s. Refresh the page and try again.' % ', '.join(g.groupname or 'Unnamed group' for g in unexpected))
+    for g in groups:
+        g.delete(session)
+    return len(groups)
+
+def deletedmessage(label, groupcount):
+    return '%s Deleted%s' % (label, ', along with %s group%s' % (groupcount, '' if groupcount == 1 else 's') if groupcount else '')
+
 #Used by the group scheduler to confirm or unconfirm all of the selected groups. Groups that already have the right status are skipped.
 #Any that can't be confirmed are left as they are, and the user is told why.
 @app.route('/user/<logonid>/groupscheduler/<any(confirm,unconfirm):command>/', methods=['POST'])
@@ -2271,14 +2284,15 @@ def periodlist(session, thisuser):
 
 #the times of a period can only be changed while there are no groups in it, apart from the group that holds the people marked absent.
 #If they do change, everyone who was marked absent is taken out, because they were absent for the old times.
-@app.route('/user/<logonid>/editperiod/<int:periodid>/', methods=['GET', 'POST'])
+#Deleting a period also deletes its groups, absent markings and duties.
+@app.route('/user/<logonid>/editperiod/<int:periodid>/', methods=['GET', 'POST', 'DELETE'])
 @app.route('/user/<logonid>/newperiod/', methods=['GET', 'POST'])
 @adminpage
 def periodeditor(session, thisuser, periodid=None):
     if periodid is None:
         thisperiod = period(meal = 0)
-    elif request.method == 'POST':
-        #lock the period, so that nobody can put a group in it between us checking for groups and changing the times
+    elif request.method != 'GET':
+        #lock the period, so that nobody can put a group in it between us checking for groups and changing the times or deleting it
         session.query(period.periodid).filter(period.periodid == periodid).with_for_update().first()
         thisperiod = getperiod(session,periodid)
     else:
@@ -2301,9 +2315,15 @@ def periodeditor(session, thisuser, periodid=None):
         if periodid is None:
             times['date'] = getconfig('StartTime').split()[0]
         return renderadminpage('periodeditor.html', thisuser, thisperiod=thisperiod, times=times, groups=groups,
-                                absentcount=absentees.count() if absentees is not None else 0)
+                                absentcount=absentees.count() if absentees is not None else 0,
+                                dutycount=session.query(duty).filter(duty.periodid == periodid).count() if periodid is not None else 0)
 
     content = request.json
+    if request.method == 'DELETE':
+        deleted = deletegroupsusing(session, lockgroups(session,*[g.groupid for g in groups]), content.get('groupids'))
+        #the database deletes the absent group and the duties along with the period
+        session.delete(thisperiod)
+        return finishedit(session,thisuser,'periods',deletedmessage('Period',deleted))
     thisperiod.periodname = readname(content,'periodname','period name')
     thisperiod.meal = readnumber(content,'meal','Meal',1)
     message = 'Changes Saved'
@@ -2354,7 +2374,8 @@ def familiespage(session, thisuser):
 def locationlist(session, thisuser):
     return renderadminpage('locationlist.html', thisuser, locations=session.query(location).order_by(location.locationname).all())
 
-@app.route('/user/<logonid>/editlocation/<int:locationid>/', methods=['GET', 'POST'])
+#deleting a location also deletes the groups that are using it
+@app.route('/user/<logonid>/editlocation/<int:locationid>/', methods=['GET', 'POST', 'DELETE'])
 @app.route('/user/<logonid>/newlocation/', methods=['GET', 'POST'])
 @adminpage
 def locationeditor(session, thisuser, locationid=None):
@@ -2366,10 +2387,23 @@ def locationeditor(session, thisuser, locationid=None):
     #the app looks for the location called None by its name, and lets any number of groups use it at once
     isreserved = thislocation.locationname == 'None'
 
+    def findgroups():
+        return session.query(group).filter(group.locationid == locationid).order_by(group.groupname).all() if locationid is not None else []
+
     if request.method == 'GET':
-        return renderadminpage('locationeditor.html', thisuser, thislocation=thislocation, isreserved=isreserved)
+        return renderadminpage('locationeditor.html', thisuser, thislocation=thislocation, isreserved=isreserved, groups=findgroups())
 
     content = request.json
+    if request.method == 'DELETE':
+        if isreserved:
+            raise ValidationError('The location called None can\'t be deleted. It is used for groups that don\'t have a location.')
+        #lock the groups before the location, in the same order as someone saving a group does. Then look again, in case any were added while we waited
+        lockgroups(session,*[g.groupid for g in findgroups()])
+        if session.query(location.locationid).filter(location.locationid == locationid).with_for_update().first() is None:
+            raise ConflictError('Someone else has already deleted this location.')
+        deleted = deletegroupsusing(session, findgroups(), content.get('groupids'))
+        session.delete(thislocation)
+        return finishedit(session,thisuser,'locations',deletedmessage('Location',deleted))
     locationname = readname(content,'locationname','location name')
     if isreserved and locationname != 'None':
         raise ValidationError('The location called None can\'t be renamed. It is used for groups that don\'t have a location.')
@@ -2397,7 +2431,8 @@ def grouptemplatelist(session, thisuser):
         })
     return renderadminpage('grouptemplatelist.html', thisuser, templates=templates)
 
-@app.route('/user/<logonid>/editgrouptemplate/<int:grouptemplateid>/', methods=['GET', 'POST'])
+#groups don't keep a link to the template they were made from, so deleting a template doesn't affect them
+@app.route('/user/<logonid>/editgrouptemplate/<int:grouptemplateid>/', methods=['GET', 'POST', 'DELETE'])
 @app.route('/user/<logonid>/newgrouptemplate/', methods=['GET', 'POST'])
 @adminpage
 def grouptemplateeditor(session, thisuser, grouptemplateid=None):
@@ -2412,6 +2447,10 @@ def grouptemplateeditor(session, thisuser, grouptemplateid=None):
     if request.method == 'GET':
         return renderadminpage('grouptemplateeditor.html', thisuser, thistemplate=thistemplate, maximumlevel=maximumlevel,
                                 locations=session.query(location).order_by(location.locationname).all())
+
+    if request.method == 'DELETE':
+        session.delete(thistemplate)
+        return finishedit(session,thisuser,'grouptemplates','Group Template Deleted')
 
     content = request.json
     name = readname(content,'grouptemplatename','template name')

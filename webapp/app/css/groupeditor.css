@@ -210,6 +210,8 @@ button.ge-tag:hover {border-color: #555; color: #000;}
 .ge-tag .ge-name {display: block;}
 .ge-swap {background: #fff; border-color: #333; color: #000;}
 .ge-elsewhere[data-drag] .ge-swap {cursor: grab;}
+.ge-name-row {display: flex; align-items: center; gap: 6px;}
+.ge-played {flex: none; padding: 2px 5px; border-radius: 4px; background: #efe3fb; color: #6a1b9a; font-size: 11px; line-height: 1;}
 .ge-swapped {color: #1a5fb4; flex: none; font-size: 13px;}
 .ge-info-title {display: block; font-size: 17px; overflow-wrap: anywhere;}
 .ge-info-meta {color: #555;}

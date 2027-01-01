@@ -341,7 +341,7 @@ def geteditoroptions(session, thisgroup, selectedperiod, musicid=None):
             })
             elsewhere[a.userid] = {'groupid': a.groupid, 'instrumentname': showinstrument(a.instrumentname)}
 
-    # the number of times each player has played this group's music in other groups
+    # the number of times each player has played this group's music in other confirmed groups
     musiccounts = {}
     if musicid is not None:
         musiccounts = dict(
@@ -349,6 +349,7 @@ def geteditoroptions(session, thisgroup, selectedperiod, musicid=None):
                 groupassignment.userid, func.count(groupassignment.userid).label('musiccount')
             ).join(group).filter(
                 group.ismusical == 1,
+                group.status == 'Confirmed',
                 group.periodid != None,
                 group.groupid != thisgroup.groupid,
                 group.musicid == musicid
@@ -356,6 +357,8 @@ def geteditoroptions(session, thisgroup, selectedperiod, musicid=None):
 
     return {
         'groups': groups,
+        # kept apart from the players, because people in this group might not be at camp in this period
+        'musiccounts': musiccounts,
         'players': [{
             'userid': p.userid,
             'name': '%s %s' % (p.firstname or '', p.lastname or ''),
@@ -363,7 +366,6 @@ def geteditoroptions(session, thisgroup, selectedperiod, musicid=None):
             'instrumentname': showinstrument(p.instrumentname),
             'level': p.level,
             'isprimary': p.isprimary,
-            'musiccount': musiccounts.get(p.userid, 0),
             'elsewhere': elsewhere.get(p.userid)
         } for p in players.order_by(user.firstname, user.lastname).all()],
         'musics': [{

@@ -160,6 +160,21 @@
             text: p.agecategory.substring(0, 1) + (play && play.level !== null ? play.level : '?')});
     }
 
+    //the number of other confirmed groups this camp that someone plays the selected music in
+    function musiccount(userid) { return EDITOR.options.musiccounts[userid] || 0; }
+
+    function musicnote(userid) { return 'plays this music in ' + plural(musiccount(userid), 'other group') + ' this camp'; }
+
+    //marks the people who have this music in another group
+    function musicmark(userid) {
+        return musiccount(userid) ? el('span', {'class': 'ge-played', role: 'img', title: people[userid].name + ' ' + musicnote(userid), 'aria-label': musicnote(userid)}, [icon('music')]) : null;
+    }
+
+    //a name in a list of players
+    function playername(userid) {
+        return el('span', {'class': 'ge-name-row'}, [el('span', {'class': 'ge-name', text: people[userid].name}), musicmark(userid)]);
+    }
+
     //chairs have no order once saved, so sort them before comparing
     function serialise() {
         var seats = {};
@@ -341,8 +356,8 @@
                     'data-chair': index, 'data-drag': userid, 'data-seated': userid,
                     title: p.name + (away ? ' is not available in this period' : swapped ? ', swapped from ' + groupname(swapped) : '')}, [
                     el('button', {type: 'button', 'class': 'ge-chair-main', 'data-action': 'pick', 'data-key': i + index,
-                        'aria-label': p.name + (i === NONE ? '' : ', ' + i) + (away ? ', not available in this period' : '') + '. Change player'}, [
-                        badge(userid, i), el('span', {'class': 'ge-name', text: p.name}), 
+                        'aria-label': p.name + (i === NONE ? '' : ', ' + i) + (away ? ', not available in this period' : '') + (musiccount(userid) ? ', ' + musicnote(userid) : '') + '. Change player'}, [
+                        badge(userid, i), el('span', {'class': 'ge-name', text: p.name}), musicmark(userid),
                         away ? el('span', {'class': 'ge-warn', 'data-group': other ? other.groupid : null, text: 'Busy'}) : null,
                         swapped ? el('span', {'class': 'ge-swapped'}, [icon('exchange-alt')]) : null]),
                     el('button', {type: 'button', 'class': 'ge-icon', 'data-action': 'remove', 'data-user': userid, 'aria-label': 'Remove ' + p.name}, [icon('times')])
@@ -394,7 +409,7 @@
         //people who are free come first, then this group, then other groups. Within those, people who have played this music least, then main instruments, then by level
         rows.sort(function (a, b) {
             return a.order - b.order ||
-                (musical ? a.person.musiccount - b.person.musiccount || b.play.isprimary - a.play.isprimary || b.play.level - a.play.level : 0) ||
+                (musical ? musiccount(a.userid) - musiccount(b.userid) || b.play.isprimary - a.play.isprimary || b.play.level - a.play.level : 0) ||
                 a.person.name.localeCompare(b.person.name);
         });
         rows.forEach(function (row) {
@@ -403,12 +418,12 @@
             else if (row.seat) { note.push('In this group' + on(row.seat.instrument)); }
             else if (musical) { note.push(row.play.isprimary ? 'Main instrument' : 'Mainly ' + p.main); }
             else { note.push(Object.keys(p.plays).join(', ') || 'No instruments'); }
-            if (p.musiccount) { note.push('played this music ' + plural(p.musiccount, 'time')); }
+            if (musiccount(row.userid)) { note.push(musicnote(row.userid)); }
             if (row.place && !row.seat) {
                 list.appendChild(el('div', {'class': 'ge-player ge-elsewhere', 'data-user': row.userid, 'data-action': other && !other.absent ? 'swap' : null,
                     'data-drag': other && !other.absent ? row.userid : null}, [
                     badge(row.userid, instrument || p.main),
-                    el('span', {'class': 'ge-player-text'}, [el('span', {'class': 'ge-name', text: p.name}), el('small', {text: note.join(' \u00b7 ')})]),
+                    el('span', {'class': 'ge-player-text'}, [playername(row.userid), el('small', {text: note.join(' \u00b7 ')})]),
                     other && !other.absent ? el('button', {type: 'button', 'class': 'ge-tag', 'data-action': 'group', 'data-group': other.groupid, 'data-user': row.userid,
                         'data-key': 'group' + row.userid, 'aria-label': 'About ' + other.name}, [el('span', {'class': 'ge-name', text: other.name})])
                         : el('span', {'class': 'ge-tag', text: other ? 'Absent' : 'Busy'}),
@@ -420,7 +435,7 @@
             list.appendChild(el('button', {type: 'button', 'class': 'ge-player' + (row.seat ? ' ge-seated' : ''), 'data-action': 'choose',
                 'data-user': row.userid, 'data-key': 'pool' + row.userid, 'data-drag': row.userid}, [
                 badge(row.userid, instrument || p.main),
-                el('span', {'class': 'ge-player-text'}, [el('span', {text: p.name}), el('small', {text: note.join(' \u00b7 ')})])
+                el('span', {'class': 'ge-player-text'}, [playername(row.userid), el('small', {text: note.join(' \u00b7 ')})])
             ]));
         });
         if (!rows.length) {
@@ -479,7 +494,7 @@
     //---------- players, music and locations for the selected period ----------
 
     function person(p) {
-        var known = people[p.userid] || (people[p.userid] = {plays: {}, main: null, musiccount: 0});
+        var known = people[p.userid] || (people[p.userid] = {plays: {}, main: null});
         known.name = p.name;
         known.agecategory = p.agecategory;
         if (p.instrumentname === NONE) { return known; }
@@ -497,7 +512,7 @@
         options.players.forEach(function (p) {
             available[p.userid] = true;
             if (p.elsewhere) { elsewhere[p.userid] = p.elsewhere; }
-            person(p).musiccount = p.musiccount;
+            person(p);
         });
 
         var musicid = $id('musicid');
@@ -758,7 +773,7 @@
                 : whynoswap(outsider)}),
             el('div', {'class': 'ge-dialog-list'}, choices.map(function (c) {
                 return el('button', {type: 'button', 'class': 'ge-player', 'data-action': 'swap-with', 'data-user': outsider, 'data-with': c.userid}, [
-                    badge(c.userid, c.instrument), el('span', {'class': 'ge-player-text'}, [el('span', {text: people[c.userid].name}), el('small', {text: c.instrument})])]);
+                    badge(c.userid, c.instrument), el('span', {'class': 'ge-player-text'}, [playername(c.userid), el('small', {text: c.instrument})])]);
             }))
         ]);
     }

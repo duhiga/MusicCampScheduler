@@ -17,7 +17,7 @@ It uses the database in `SCHEDULER_DATABASE_URL`, or `DATABASE_URL` in `.env` if
 
 | Read | |
 |---|---|
-| `day`, `review`, `requests`, `fairness` `[date]` | Look at a day. The date defaults to tomorrow |
+| `day`, `review`, `requests`, `fairness` `[date]` | Look at a day. The date defaults to tomorrow. |
 | `free PERIOD`, `suggest PERIOD` | Who is free, and small groups that would use them |
 | `player NAME`, `group ID`, `templates`, `music` | Look something up |
 | `backup` | Save the whole database into `backups/` |
@@ -38,6 +38,10 @@ What it guarantees:
 - It follows the camp's own rules (below), and won't save anything if it can't find them.
 - It makes the same checks as the website, takes the same locks and writes to the group history as "AI scheduler", so it is safe to use while people are on the site.
 - It won't run against a database whose tables don't match this version of the code.
+
+### Who gets picked
+
+`orchestra`, `fill` and `--fill` run the website's autofill, and `suggest` and `free` rank people with the same function, `rankplayers` in `webapp/app/tablefunctions.py`. To change whose turn it is, change it there and they all follow. `suggest` still chooses the mix of groups itself, to get as many people playing as it can. `free`, `fairness` and `review` show adjusted plays, which include a credit for the periods someone wasn't at camp for.
 
 ### Rules for a camp
 

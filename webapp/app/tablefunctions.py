@@ -1,5 +1,6 @@
 import sqlalchemy
 import os
+from collections import Counter
 from datetime import date, timedelta
 from types import SimpleNamespace
 from .DBSetup import *
@@ -115,10 +116,158 @@ def getgroupname(session, thisgroup):
     debuglog('GETGROUPNAME: Full name of group returned is %s' % name)
     return name
 
+# Works out how many plays to credit people with for the periods they weren't at camp for, so that someone who arrives late is level with
+# similar players, instead of being picked for everything until they catch up. Each missed period is worth what the average peer of their
+# level got from it, or the average peer of any level if nobody of their level was available.
+# Being marked absent while at camp doesn't earn anything. Returns userid -> credit, which is a fraction. Doesn't use the database.
+# periods is a list of objects with a periodid, starttime and endtime. stays is userid -> (arrival, departure), for everyone in userids and peers.
+# levels is userid -> level. plays and absences are sets of (userid, periodid). peers is the userids of the similar players, which can include the people in userids.
+
+
+def missedcredits(userids, peers, periods, stays, levels, plays, absences):
+    def atcamp(userid, p):
+        arrival, departure = stays[userid]
+        return arrival is not None and departure is not None and arrival <= p.starttime and departure >= p.endtime
+
+    credits = dict.fromkeys(userids, 0)
+    for p in periods:
+        missed = [u for u in credits if not atcamp(u, p) and (u, p.periodid) not in plays]
+        if missed:
+            available = [u for u in peers if atcamp(u, p) and (u, p.periodid) not in absences]
+            for u in missed:
+                compared = [a for a in available if levels[a] == levels[u]] or available
+                if compared:
+                    credits[u] += sum((a, p.periodid) in plays for a in compared) / len(compared)
+    return credits
+
+# The order that players get their turns in, for the players that rankplayers returns. Whoever has the lowest goes first.
+
+
+def turnorder(pl):
+    return (
+        # order by the number of times that the players have played this specific piece of music
+        pl.musiccount,
+        # then order by primary instruments
+        -pl.isprimary,
+        # then order by the number of times that the players have played in a group similar to this in name or instrumentation
+        pl.adjustedgroupcount,
+        # then order by their total playcounts
+        pl.adjustedplaycount
+    )
+
+# Puts players in the order that they should be picked to play an instrument in a group. Autofill and the scheduling scripts both use this, so they agree
+# on whose turn it is. userids is a list or query of the people to choose from, who should all play the instrument between the two levels.
+# People who weren't at camp for some periods are credited with plays for them, see missedcredits. Nothing is written to the database.
+
+
+def rankplayers(session, thisgroup, instrumentname, minlevel, maxlevel, primary_only, userids):
+    # everyone who could fill this chair if they were free. The people who could fill it now are compared with them
+    similarplayers = session.query(
+        user.userid, user.arrival, user.departure, instrument.isprimary, instrument.level
+    ).join(instrument, instrument.userid == user.userid).filter(
+        user.isactive == 1,
+        instrument.level >= minlevel,
+        instrument.level <= maxlevel,
+        instrument.instrumentname == instrumentname,
+        instrument.isactive == 1,
+        instrument.isprimary >= int(primary_only)
+    ).all()
+    stays = {s.userid: (s.arrival, s.departure) for s in similarplayers}
+    levels = {s.userid: s.level for s in similarplayers}
+
+    # get every time that they have played at camp, and whether it was in a group like this
+    plays = session.query(
+        groupassignment.userid,
+        group.periodid,
+        # groups that share a name with this group, or have the same instrumentation of this group
+        or_(
+            group.groupname == thisgroup.groupname,
+            and_(*[getattr(thisgroup, inst) == getattr(group, inst)
+                   for inst in instrumentlist])
+        ).label('issimilar')
+    ).join(group, group.groupid == groupassignment.groupid
+           ).join(instrument, and_(groupassignment.instrumentname == instrument.instrumentname, groupassignment.userid == instrument.userid)
+                  ).filter(
+        groupassignment.userid.in_(list(stays)),
+        groupassignment.instrumentname != 'Conductor',
+        group.ismusical == 1,
+        group.periodid != None,
+        group.groupid != thisgroup.groupid,
+        # if we are autofilling primary instruments, only include playcount of primaries
+        instrument.isprimary >= int(primary_only)
+    ).all()
+    similarplays = [p for p in plays if p.issimilar]
+    playcounts = Counter(p.userid for p in plays)
+    groupcounts = Counter(p.userid for p in similarplays)
+
+    # credit people for the periods they weren't at camp for. Primary and secondary players are only compared with each other
+    playedperiods = session.query(period).filter(period.periodid.in_({p.periodid for p in plays})).all()
+    absences = {(a.userid, a.periodid) for a in session.query(groupassignment.userid, group.periodid).join(
+        group, group.groupid == groupassignment.groupid).filter(group.groupname == 'absent', groupassignment.userid.in_(list(stays)))}
+    playcredits, groupcredits = {}, {}
+    for isprimary in {s.isprimary for s in similarplayers}:
+        peers = {s.userid for s in similarplayers if s.isprimary == isprimary}
+        for credits, counted in ((playcredits, plays), (groupcredits, similarplays)):
+            credits.update(missedcredits(peers, peers, playedperiods, stays, levels, {(p.userid, p.periodid) for p in counted}, absences))
+
+    # if this group has assigned music
+    if thisgroup.musicid is not None:
+        # get a count of the amount of times that each potential player has played in this group
+        musiccounts_subquery = session.query(
+            user.userid.label('musiccounts_userid'),
+            func.count(user.userid).label("musiccount")
+        ).group_by(
+            user.userid
+        ).outerjoin(groupassignment, groupassignment.userid == user.userid
+                    ).outerjoin(group, group.groupid == groupassignment.groupid
+                                ).outerjoin(instrument, and_(groupassignment.instrumentname == instrument.instrumentname, user.userid == instrument.userid)
+                                            ).filter(
+            user.userid.in_(userids),
+            group.ismusical == 1,
+            group.periodid != None,
+            group.groupid != thisgroup.groupid,
+            instrument.isprimary >= int(primary_only),
+            # grab all groups that share a musicid with this group
+            group.musicid == thisgroup.musicid
+        ).subquery()
+    else:
+        # make a query with all userids, and 0s in the next column so the subsequent queries work (because no users have a playcount for this music)
+        musiccounts_subquery = session.query(
+            user.userid.label('musiccounts_userid'),
+            sqlalchemy.sql.expression.literal_column(
+                "0").label("musiccount")
+        ).filter(
+            user.userid.in_(userids),
+        ).subquery()
+
+    # Put it all together!
+    possible_players = [SimpleNamespace(
+        **row._asdict(),
+        instrumentname=instrumentname,
+        playcount=playcounts[row.userid],
+        groupcount=groupcounts[row.userid],
+        adjustedplaycount=playcounts[row.userid] + playcredits[row.userid],
+        # rounded to the nearest whole number, so that they tie with the players they are level with and the total playcount decides
+        adjustedgroupcount=groupcounts[row.userid] + int(groupcredits[row.userid] + 0.5)
+    ) for row in session.query(
+        user.userid,
+        user.firstname,
+        user.lastname,
+        instrument.isprimary,
+        func.coalesce(musiccounts_subquery.c.musiccount, 0).label('musiccount')
+    ).join(instrument, instrument.userid == user.userid
+           ).outerjoin(musiccounts_subquery, musiccounts_subquery.c.musiccounts_userid == user.userid
+                       ).filter(
+        user.userid.in_(userids),
+        instrument.instrumentname == instrumentname
+    ).all()]
+    return sorted(possible_players, key=turnorder)
+
 # iterates through the empty slots in a group and finds players to potentially fill them. returns a list of players.
 # assignments is a list of objects with a userid and instrumentname: the players in the group as it appears in the editor.
 # This function never writes to the database.
 # excludeduserids is an optional list of people who must not be picked, on top of those who are already playing.
+# The order people are picked in comes from rankplayers.
 
 
 def autofill(session, thisgroup, thisperiod, primary_only, assignments, excludeduserids=()):
@@ -179,110 +328,11 @@ def autofill(session, thisgroup, thisperiod, primary_only, assignments, excluded
                 # if we found at least one possible player
                 if len(possible_players_query.all()) > 0:
 
-                    # make a query that totals the nmber of times each potential user has played at camp.
-                    playcounts_subquery = session.query(
-                        user.userid.label('playcounts_userid'),
-                        func.count(user.userid).label("playcount")
-                    ).group_by(
-                        user.userid
-                    ).outerjoin(groupassignment, groupassignment.userid == user.userid
-                                ).outerjoin(group, group.groupid == groupassignment.groupid
-                                            ).outerjoin(instrument, and_(groupassignment.instrumentname == instrument.instrumentname, user.userid == instrument.userid)
-                                                        ).filter(
-                        user.userid.in_(possible_players_query),
-                        groupassignment.instrumentname != 'Conductor',
-                        group.ismusical == 1,
-                        group.periodid != None,
-                        group.groupid != thisgroup.groupid,
-                        # if we are autofilling primary instruments, only include playcount of primaries
-                        instrument.isprimary >= int(primary_only)
-                    ).subquery()
-
-                    # if this group has assigned music
-                    if thisgroup.musicid is not None:
-                        # get a count of the amount of times that each potential player has played in this group
-                        musiccounts_subquery = session.query(
-                            user.userid.label('musiccounts_userid'),
-                            func.count(user.userid).label("musiccount")
-                        ).group_by(
-                            user.userid
-                        ).outerjoin(groupassignment, groupassignment.userid == user.userid
-                                    ).outerjoin(group, group.groupid == groupassignment.groupid
-                                                ).outerjoin(instrument, and_(groupassignment.instrumentname == instrument.instrumentname, user.userid == instrument.userid)
-                                                            ).filter(
-                            user.userid.in_(possible_players_query),
-                            group.ismusical == 1,
-                            group.periodid != None,
-                            group.groupid != thisgroup.groupid,
-                            instrument.isprimary >= int(primary_only),
-                            # grab all groups that share a musicid with this group
-                            group.musicid == thisgroup.musicid
-                        ).subquery()
-                    else:
-                        # make a query with all userids, and 0s in the next column so the subsequent queries work (because no users have a playcount for this music)
-                        musiccounts_subquery = session.query(
-                            user.userid.label('musiccounts_userid'),
-                            sqlalchemy.sql.expression.literal_column(
-                                "0").label("musiccount")
-                        ).filter(
-                            user.userid.in_(possible_players_query),
-                        ).subquery()
-
-                    # make a query we can use to total up the number of times each user has played in a group like this
-                    groupcounts_subquery = session.query(
-                        user.userid.label('groupcounts_userid'),
-                        func.count(user.userid).label("groupcount")
-                    ).group_by(user.userid
-                               ).outerjoin(groupassignment, groupassignment.userid == user.userid
-                                           ).outerjoin(group, group.groupid == groupassignment.groupid
-                                                       ).outerjoin(instrument, and_(groupassignment.instrumentname == instrument.instrumentname, user.userid == instrument.userid)
-                                                                   ).filter(
-                        user.userid.in_(possible_players_query),
-                        groupassignment.instrumentname != 'Conductor',
-                        group.ismusical == 1,
-                        group.periodid != None,
-                        group.groupid != thisgroup.groupid,
-                        instrument.isprimary >= int(primary_only),
-                        # grab all groups that share a name with this group, or have the same instrumentation of this group
-                        or_(
-                            group.groupname == thisgroup.groupname,
-                            and_(*[getattr(thisgroup, inst) == getattr(group, inst)
-                                   for inst in instrumentlist])
-                        )
-                    ).subquery()
-
-                    # Put it all together!
-                    instrument_list = session.query(
-                        user.userid,
-                        user.firstname,
-                        user.lastname,
-                        instrument.isprimary,
-                        sqlalchemy.sql.expression.literal(
-                            i).label("instrumentname"),
-                        playcounts_subquery.c.playcount,
-                        musiccounts_subquery.c.musiccount,
-                        groupcounts_subquery.c.groupcount
-                    ).join(instrument, instrument.userid == user.userid
-                           ).outerjoin(playcounts_subquery, playcounts_subquery.c.playcounts_userid == user.userid
-                                       ).outerjoin(musiccounts_subquery, musiccounts_subquery.c.musiccounts_userid == user.userid
-                                                   ).outerjoin(groupcounts_subquery, groupcounts_subquery.c.groupcounts_userid == user.userid
-                                                               ).filter(
-                        user.userid.in_(possible_players_query),
-                        instrument.instrumentname == i
-                    ).order_by(
-                        # order by the number of times that the players have played this specific piece of music
-                        musiccounts_subquery.c.musiccount.nullsfirst(),
-                        # then order by primary instruments
-                        instrument.isprimary.desc(),
-                        # then order by the number of times that the players have played in a group similar to this in name or instrumentation
-                        groupcounts_subquery.c.groupcount.nullsfirst(),
-                        # then order by their total playcounts
-                        playcounts_subquery.c.playcount.nullsfirst()
-                    ).limit(requiredplayers).all()
+                    possible_players = rankplayers(session, thisgroup, i, minlevel, maxlevel, primary_only, possible_players_query)
                     debuglog('AUTOFILL: Players in final list with playcounts:')
-                    for pl in instrument_list:
-                        debuglog('AUTOFILL: Found %s %s to play %s with totals - isprimary:%s musiccount:%s groupcount:%s playcount:%s ' %
-                                 (pl.firstname, pl.lastname, pl.isprimary, pl.isprimary, pl.musiccount, pl.groupcount, pl.playcount))
+                    for pl in possible_players[:requiredplayers]:
+                        debuglog('AUTOFILL: Found %s %s to play %s with totals - isprimary:%s musiccount:%s groupcount:%s (adjusted:%s) playcount:%s (adjusted:%.2f)' %
+                                 (pl.firstname, pl.lastname, i, pl.isprimary, pl.musiccount, pl.groupcount, pl.adjustedgroupcount, pl.playcount, pl.adjustedplaycount))
                         final_list.append(pl)
                         takenuserids.append(pl.userid)
     debuglog('AUTOFILL: Completed autofill selections')

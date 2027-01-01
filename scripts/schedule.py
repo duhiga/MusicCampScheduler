@@ -156,6 +156,31 @@ class Camp:
                 names=collections.Counter(clean(g.groupname) for g in played[u]))
         return result
 
+    def adjustedplays(self, date):
+        """Each player's plays so far, plus the same credit that autofill gives for periods they weren't at camp for.
+        They are compared with everyone of their level who has the same primary instrument."""
+        periods = [p for p in self.periods.values() if p.starttime.date() <= date]
+        plays, absences = set(), set()
+        for p in periods:
+            for g in self.groups.values():
+                if g.periodid == p.periodid and (g.ismusical or g.groupname == 'absent'):
+                    (absences if g.groupname == 'absent' else plays).update(
+                        (u, p.periodid) for u, i in self.seats[g.groupid] if g.groupname == 'absent' or i not in self.rules.leave_empty)
+        stays = {u: (x.arrival, x.departure) for u, x in self.users.items()}
+        mains = {u: next((i for i, x in self.plays[u].items() if x.isprimary), None) for u in self.users}
+        levels = {u: self.level(u, mains[u]) for u in self.users}
+        result = collections.Counter(u for u, p in plays)
+        for main in set(mains.values()):
+            userids = [u for u in self.users if mains[u] == main]
+            peers = [u for u in userids if self.users[u].isactive == 1]
+            result.update(self.m.missedcredits(userids, peers, periods, stays, levels, plays, absences))
+        return result
+
+    def turns(self, instrumentname, userids, low, high, primary, name=None, chairs=None):
+        """Players in the order that autofill would pick them for an instrument, in a group with this name and these chairs."""
+        draft = self.m.group(groupname=name, **{i: (chairs or {}).get(i, 0) for i in self.instruments})
+        return self.m.rankplayers(self.session, draft, instrumentname, low, high, int(primary), userids)
+
     def musicname(self, g):
         x = self.musics.get(g.musicid)
         return '%s - %s' % (x.composer, x.musicname) if x else (g.musicwritein or '')
@@ -307,12 +332,14 @@ def free(camp, args):
     tallies = camp.tallies(date)
     everyone = camp.free(p)
     say('%s: %s of %s players are free' % (camp.label(p), len(everyone), len(camp.players(p))))
-    say('Each player: level, plays that day / plays so far / share of the periods they could have played in. * is a secondary instrument.')
+    say('Each player: level, plays that day / plays so far / adjusted plays. * is a secondary instrument.')
+    say('At each level, primary instruments and then the fewest adjusted plays are first, as in autofill. Adjusted adds what the average player of their instrument and level played in the periods they were not at camp for.')
+    maximum = int(camp.m.getconfig('MaximumLevel'))
     for i in camp.instruments:
         found = [u for u in everyone if i in camp.plays[u] and i not in camp.rules.leave_empty and camp.level(u, i) >= camp.rules.lowest_level]
         if found:
-            found.sort(key=lambda u: (not camp.isprimary(u, i), -camp.level(u, i), tallies[u].today, tallies[u].rate))
-            say('  %s: %s' % (i, ', '.join('%s%s L%s %s/%s/%.0f%%' % (camp.name(u), '' if camp.isprimary(u, i) else '*', camp.level(u, i), tallies[u].today, tallies[u].total, 100 * tallies[u].rate) for u in found)))
+            ranked = sorted(camp.turns(i, found, camp.rules.lowest_level, maximum, False), key=lambda r: (-r.isprimary, -camp.level(r.userid, i)))
+            say('  %s: %s' % (i, ', '.join('%s%s L%s %s/%s/%.1f' % (camp.name(r.userid), '' if r.isprimary else '*', camp.level(r.userid, i), tallies[r.userid].today, r.playcount, r.adjustedplaycount) for r in ranked)))
 
 
 def waiting(camp):
@@ -405,12 +432,14 @@ def fairness(camp, args):
     playing = [p for p in camp.day(date) if camp.playing(p)]
     large = [t.grouptemplatename for t in camp.large()]
     here = [u for u in camp.users if any(u in camp.players(p) for p in playing)]
-    say('Players at camp on %s, least played first. Rate is the share of the periods they were free for that they have played in.' % date)
-    for u in sorted(here, key=lambda u: tallies[u].rate):
+    adjusted = camp.adjustedplays(date)
+    say('Players at camp on %s, least played first. The percentage is the share of the periods they were free for that they have played in.' % date)
+    say('Adjusted adds what the average player of their instrument and level played in the periods they were not at camp for, so late arrivals can be compared with everyone else.')
+    for u in sorted(here, key=lambda u: (adjusted[u], tallies[u].rate)):
         t = tallies[u]
         main = next(((i, x.level) for i, x in camp.plays[u].items() if x.isprimary), ('no primary', ''))
-        say('  %3.0f%% %s/%s today=%s  %s, %s L%s, %s  %s' % (
-            100 * t.rate, t.total, t.available, t.today, camp.name(u), main[0], main[1], camp.users[u].agecategory,
+        say('  adjusted=%.1f  %3.0f%% %s/%s today=%s  %s, %s L%s, %s  %s' % (
+            adjusted[u], 100 * t.rate, t.total, t.available, t.today, camp.name(u), main[0], main[1], camp.users[u].agecategory,
             ', '.join(['%s: %s' % (n, t.names[clean(n)]) for n in large] + ['other: %s' % (t.total - sum(t.names[clean(n)] for n in large))])))
 
 
@@ -436,6 +465,7 @@ def review(camp, args):
     """Checks a whole day, and says what a person still has to do."""
     date = finddate(camp, args.date)
     tallies = camp.tallies(date)
+    adjusted = camp.adjustedplays(date)
     problems, notes = [], []
     periods = [p for p in camp.day(date) if camp.playing(p)]
     for p in periods:
@@ -481,8 +511,8 @@ def review(camp, args):
                 notes.append('%s: secondary instruments: %s' % (title, ', '.join(secondary)))
     everyone = {u for p in periods for u in camp.players(p)}
     say('Plays per person on the day: %s' % ', '.join('%s people play %s' % (n, k) for k, n in sorted(collections.Counter(tallies[u].today for u in everyone).items())))
-    idle = sorted((u for u in everyone if tallies[u].today == 0 and any(i not in camp.rules.leave_empty and camp.level(u, i) >= camp.rules.lowest_level for i in camp.plays[u])), key=lambda u: tallies[u].rate)
-    say('Not playing at all, leaving out anyone below level %s: %s' % (camp.rules.lowest_level, ', '.join('%s (%s, %.0f%% so far)' % (camp.name(u), '/'.join('%s L%s' % (i, x.level) for i, x in camp.plays[u].items() if x.isprimary) or 'no primary', 100 * tallies[u].rate) for u in idle) or 'nobody'))
+    idle = sorted((u for u in everyone if tallies[u].today == 0 and any(i not in camp.rules.leave_empty and camp.level(u, i) >= camp.rules.lowest_level for i in camp.plays[u])), key=lambda u: adjusted[u])
+    say('Not playing at all, leaving out anyone below level %s: %s' % (camp.rules.lowest_level, ', '.join('%s (%s, %.1f adjusted plays so far)' % (camp.name(u), '/'.join('%s L%s' % (i, x.level) for i, x in camp.plays[u].items() if x.isprimary) or 'no primary', adjusted[u]) for u in idle) or 'nobody'))
     say('\nPROBLEMS TO FIX (%s)' % len(problems))
     for x in problems:
         say('  - ' + x)
@@ -518,17 +548,25 @@ def suggest(camp, args):
     formations = [f for f in formations if f[1] and all(len(pool[i]) >= n for i, n in f[1].items())]
     # these don't change between tries, so are only worked out once
     level = {(u, i): camp.level(u, i) for i in pool for u in pool[i]}
-    cost = {(u, i, name): tallies[u].today + 2 * tallies[u].rate + 0.4 * tallies[u].names[clean(name)] + (0 if camp.isprimary(u, i) else 1.5)
-            for name, chairs in formations for i in chairs for u in pool[i]}
-    penalty = {(u, i, name): 1.5 * tallies[u].today + 3 * tallies[u].rate + tallies[u].names[clean(name)] + (0 if camp.isprimary(u, i) else 5)
-               for u, i, name in cost}
+    maximum = int(camp.m.getconfig('MaximumLevel'))
+    # whose turn it is, from the app's autofill, for every kind of group and range of levels that is tried below
+    turns = {}
+    for name, chairs in formations:
+        for i in chairs:
+            for low in range(1, maximum + 1):
+                able = [u for u in pool[i] if low <= level[u, i] <= low + args.spread]
+                if able:
+                    turns[name, i, low] = {r.userid: r for r in camp.turns(i, able, max(low, camp.rules.lowest_level, args.min_level), low + args.spread, not args.secondaries, name, chairs)}
+    order = {key: {u: camp.m.turnorder(r) for u, r in ranked.items()} for key, ranked in turns.items()}
+    # for comparing whole sets of groups: it is better to use people who have had fewer turns, and worse to use secondary instruments
+    most = max([r.adjustedplaycount for ranked in turns.values() for r in ranked.values()] + [1])
+    penalty = {key: {u: r.adjustedgroupcount + 3 * r.adjustedplaycount / most + (0 if r.isprimary else 5) for u, r in ranked.items()} for key, ranked in turns.items()}
     suitable = {}
     for name, chairs in formations:
         fits = sorted((l for l in rooms if l.capacity >= sum(chairs.values()) and not camp.locationproblems(chairs, l)), key=lambda l: l.capacity)
         liked = {clean(l) for i in chairs for l in camp.rules.prefer.get(i, [])}
         fits.sort(key=lambda l: clean(l.locationname) not in liked)
         suitable[name] = [l.locationid for l in fits]
-    maximum = int(camp.m.getconfig('MaximumLevel'))
     rng = random.Random(args.seed)
     best = (float('-inf'), [])
     for attempt in range(args.tries):
@@ -540,10 +578,11 @@ def suggest(camp, args):
             seats = []
             for i, n in chairs.items():
                 taken = {s[0] for s in seats}
-                able = sorted((cost[u, i, name] + rng.random(), u) for u in pool[i] if u not in used and u not in taken and low <= level[u, i] <= low + args.spread)
+                # whoever's turn it is, like autofill. Only ties are broken at random
+                able = sorted((turn, rng.random(), u) for u, turn in order.get((name, i, low), {}).items() if u not in used and u not in taken)
                 if len(able) < n:
                     break
-                seats += [(u, i) for x, u in able[:n]]
+                seats += [(u, i) for turn, x, u in able[:n]]
             else:
                 l = next((l for l in suitable[name] if l in spare), None)
                 if l is not None:
@@ -551,7 +590,7 @@ def suggest(camp, args):
                     used |= {u for u, i in seats}
                     picked.append((name, chairs, seats, camp.locations[l]))
                     levels = [level[seat] for seat in seats]
-                    score += 10 * len(seats) - 3 * (max(levels) - min(levels)) - sum(penalty[u, i, name] for u, i in seats)
+                    score += 10 * len(seats) - 3 * (max(levels) - min(levels)) - sum(penalty[name, i, low][u] for u, i in seats)
                     continue
             if rng.random() < 0.15:
                 choices.remove(next(f for f in choices if f[0] == name))

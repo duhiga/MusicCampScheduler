@@ -145,6 +145,14 @@ Admins and duty managers can also do this for a single day on the Duties page: a
 
 They can also delete a duty, which takes everyone off it. If the duty is still in `config.xml`, uploading that file again adds it back. Set the number of people to 0 instead if you might upload it again.
 
+## How autofill chooses players
+
+Autofill fills each empty chair with someone who is free, at the right level, and has had the fewest turns. It compares the number of times they have played the group's music, then prefers primary instruments, then compares how often they have played in that kind of group, and then their total plays.
+
+People who arrive late would have no plays and be picked for everything, so they are credited with plays for the periods they weren't at camp for. Each one is worth what the average player of their instrument and level got from it. If nobody else of their level was available in that period, it's the average for everyone within the group's level range. The credit covers total plays and that kind of group, but not the music, and is only used to decide who is next. The plays shown on the website are always real ones. Being marked absent while at camp doesn't earn any credit.
+
+To run the tests for this: `.venv/bin/python -m unittest discover webapp/tests`
+
 ## Families
 
 People who come to camp together can be put in a family, with one or more leaders. Leaders get a tab for each person in their family under the dates on their home page, where they can see that person's schedule, mark them absent and sign them up for duties. On the Duties page they can also add, move and remove their family, who are shown in teal. They can only do what the person could do themselves, so they can't use duties that are full or in the past.

@@ -73,7 +73,7 @@
                     </tr>
                     <tr>
                         <th>Attendees</th>
-                        <td>{{ players|length + unallocatedplayers|length + nonplayers|length }}</td>
+                        <td>{{ players|length + pendingplayers|length + unallocatedplayers|length + nonplayers|length }}</td>
                     </tr>
                 </table>
                 {% if thisperiod.meal == 1 %}
@@ -141,6 +141,19 @@
                 </tr>
                 {% endfor %}
                 {% endif %}
+                {% for p in pendingplayers %}
+                <tr>
+                    <td>{{ p.firstname }} {{ p.lastname }}</td>
+                    {% if thisperiod.meal == 1 %}
+                        <td>{{ p.agecategory }}</td>
+                        <td>{{ p.dietaryrequirements }}</td>
+                    {% else %}
+                        <td></td>
+                        <td>Group pending</td>
+                        <td></td>
+                    {% endif %}
+                </tr>
+                {% endfor %}
                 {% for p in unallocatedplayers %}
                 <tr>
                     <td>{{ p.firstname }} {{ p.lastname }}</td>

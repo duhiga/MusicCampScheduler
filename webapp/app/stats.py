@@ -150,6 +150,9 @@ def getstats(session, thisuser, now=None):
             mine = next((i for userid, i in g['players'] if userid == myid), False)
             if not (played or mine is not False):
                 continue
+            #players can't see which groups they're in at this camp until the groups are confirmed
+            if iscurrent and not g['confirmed'] and not thisuser.canmanagegroups:
+                continue
             workids = [works.number(workkey(w), {'composer': w[0], 'title': w[1]}) for w in g['works']]
             composerids = [composers.number(c, c) for c in g['composers']]
             if played:

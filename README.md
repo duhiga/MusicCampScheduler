@@ -110,7 +110,7 @@ Dozzle only listens on `127.0.0.1:9999` on the server, so you reach it through a
 
    Admins can do everything, so they don't need any of the other roles. To share the work, set these on a person's page in user administration, or with a `1` in that column of `campers.csv`:
    - **Duty Manager** (`isdutymanager`) can do everything an admin can on the Duties page.
-   - **Schedule Manager** (`isschedulemanager`) can create, edit, delete and confirm groups and events, including small groups and instrumentations, and use the Group Scheduler.
+   - **Schedule Manager** (`isschedulemanager`) can create, edit, delete and confirm groups and events, including small groups and instrumentations, and use the Group Scheduler. Only they and admins can see unconfirmed groups. Everyone else just sees that a group is pending.
 
    Both columns go at the end of the file, in the order shown in `campers.csv.example`, and can be left out.
 

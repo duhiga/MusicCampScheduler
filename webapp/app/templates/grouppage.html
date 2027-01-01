@@ -53,7 +53,7 @@
             {% if thisgroup.status != 'Confirmed' %}
             {% for p in players %}
             {% if p.userid == thisuser.userid %}
-            <p>This group is queued in the system, but not yet confirmed. Once filled up and allocated a venue, it will appear on your home page.</p>
+            <p>This group is queued in the system, but not yet confirmed. Until it is, only admins and schedule managers can see it.</p>
             {% endif %}
             {% endfor %}
             {% endif %}

@@ -1,6 +1,7 @@
 import sqlalchemy
 import os
 from datetime import date, timedelta
+from types import SimpleNamespace
 from .DBSetup import *
 from sqlalchemy import *
 from sqlalchemy.orm import aliased
@@ -21,10 +22,16 @@ def getdayperiods(session, date):
     nextday = date + datetime.timedelta(days=1)
     return session.query(period).filter(period.starttime >= date, period.starttime < nextday).order_by(period.starttime).all()
 
-# get the information needed to fill in the user's schedule table
+# What someone sees in their schedule instead of an unconfirmed group: that there is something in the period, without saying what
 
 
-def getschedule(session, thisuser, date):
+def hiddengroup(thisperiod):
+    return SimpleNamespace(starttime=thisperiod.starttime, endtime=thisperiod.endtime, periodid=thisperiod.periodid, periodname=thisperiod.periodname, hidden=True)
+
+# get the information needed to fill in the user's schedule table. viewer is who will see it, which isn't thisuser when a family leader looks at someone else's
+
+
+def getschedule(session, thisuser, date, viewer):
     schedule = []
     for p in getdayperiods(session, date):
         # try to find a group assignment for the user
@@ -33,18 +40,18 @@ def getschedule(session, thisuser, date):
             join(period).join(groupassignment).join(user).outerjoin(instrument).outerjoin(location).outerjoin(music).\
             filter(user.userid == thisuser.userid, group.periodid == p.periodid).first()
         if g is not None:
-            schedule.append(g)
+            schedule.append(g if viewer.canseegroup(g) else hiddengroup(p))
         e = None
         # if we didn't find an assigned group...
         if g is None:
             # try to find an iseveryone group at the time of this period
             e = session.query(group.groupname, period.starttime, period.endtime, location.locationname, group.groupid, group.ismusical,
-                              group.iseveryone, period.periodid, period.periodname, period.meal, group.groupdescription).\
+                              group.iseveryone, period.periodid, period.periodname, period.meal, group.groupdescription, group.status).\
                 join(period).join(location).\
                 filter(group.iseveryone == 1,
                        group.periodid == p.periodid).first()
         if e is not None:
-            schedule.append(e)
+            schedule.append(e if viewer.canseegroup(e) else hiddengroup(p))
         # if we didn't find an assigned group or an iseveryone group...
         if e is None and g is None:
             # just add the period detalis

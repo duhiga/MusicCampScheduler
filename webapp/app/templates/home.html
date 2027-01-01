@@ -242,12 +242,13 @@
         </li>
         {% else %}
         {% set away = p.starttime < person.arrival or p.starttime > person.departure %}
-        {% if p.groupname == 'absent' %}{% set state = 'absent' %}
+        {% if p.hidden %}{% set state = 'pending' %}
+        {% elif p.groupname == 'absent' %}{% set state = 'absent' %}
         {% elif p.iseveryone == 1 %}{% set state = 'meal' if p.meal == 1 else 'event' %}
         {% elif p.status == 'Queued' %}{% set state = 'pending' %}
         {% elif p.groupid %}{% set state = 'playing' %}
         {% else %}{% set state = 'free' %}{% endif %}
-        {% set grouplink = home ~ '/group/' ~ p.groupid ~ '/' if state in ('playing', 'pending') %}
+        {% set grouplink = home ~ '/group/' ~ p.groupid ~ '/' if p.groupid and state in ('playing', 'pending') %}
         {% set periodlink = home ~ '/period/' ~ p.periodid ~ '/' %}
         {% if state == 'absent' %}{% set title = 'Absent' %}
         {% elif state == 'pending' %}{% set title = 'Group pending' %}

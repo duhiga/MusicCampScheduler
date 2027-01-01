@@ -107,7 +107,7 @@ def home(logonid,inputdate='n'):
         person = getfamilymember(session,thisuser,request.args.get('member'))
 
         #get the person's schedule, an array of objects depending on their state during each period
-        schedule = getschedule(session,person,displaydate)
+        schedule = getschedule(session,person,displaydate,thisuser)
 
         #the day is still being scheduled until all of its periods are confirmed
         unscheduled = any(p.confirmed != 1 for p in getdayperiods(session,displaydate))
@@ -233,6 +233,18 @@ def mark_absent(logonid,periodid,command):
         session.commit()
         return jsonify(message = 'success', url = 'none')
 
+#where to send someone after they create a group. They can't open the group until it's confirmed unless they manage groups, so others go to their
+#home, showing the day that the group is on if it has one, and the schedule of the person the group is for
+def newgroupurl(session, thisuser, thisgroup, person=None):
+    url = '/user/%s/' % thisuser.logonid
+    if thisuser.canseegroup(thisgroup):
+        return url + 'group/%s/' % thisgroup.groupid
+    if thisgroup.periodid is not None:
+        url += 'date/%s/' % getperiod(session,thisgroup.periodid).starttime.strftime('%Y-%m-%d')
+    if person is not None and person.userid != thisuser.userid:
+        url += '?member=%s' % person.userid
+    return url
+
 #The group page displays all the people in a given group, along with possible substitutes
 @app.route('/user/<logonid>/group/<groupid>/')
 def grouppage(logonid,groupid):
@@ -246,6 +258,8 @@ def grouppage(logonid,groupid):
 
     try:
         thisgroup = getgroup(session,groupid)
+        if not thisuser.canseegroup(thisgroup):
+            raise NotFoundError('This group is not confirmed yet. You can see it once it has been confirmed.')
         thislocation = getlocation(session,thisgroup.locationid)
         thisperiod = getperiod(session,thisgroup.periodid)
         thisgrouprequestor = getuser(session,thisgroup.requesteduserid)
@@ -857,6 +871,7 @@ def musicdetails(logonid,musicid):
         grouphistory = session.query(group.groupname, group.status, group.groupid, period.starttime
             ).join(period, group.periodid == period.periodid
             ).filter(group.musicid == thismusic.musicid).all()
+        grouphistory = [g for g in grouphistory if thisuser.canseegroup(g)]
         
         return render_template('musicdetails.html', \
                                 thisuser=thisuser, \
@@ -1309,8 +1324,8 @@ def grouprequest(logonid,periodid=None,musicid=None):
             grouprequest.addhistory(session,thisuser,before,historynotes)
             grouprequest.version = (grouprequest.version or 0) + 1
             session.commit()
-            #send the URL for the group that was just created to the user, and send them to that page
-            url = ('/user/' + str(thisuser.logonid) + '/group/' + str(grouprequest.groupid) + '/')
+            #send the user to the group that was just created, or to their home if they can't see it yet
+            url = newgroupurl(session,thisuser,grouprequest,person)
             debuglog('Sending user to URL: %s' % url)
             
             flash(u'Request Successful', 'success')
@@ -1587,12 +1602,14 @@ def periodpage(logonid,periodid):
                 group.groupname,
                 group.groupid,
                 location.locationname,
-                group.groupdescription
+                group.groupdescription,
+                group.status
             ).join(location
             ).filter(
                 group.iseveryone == 1, 
                 group.periodid == periodid
             ).all()
+        publicevents = [e for e in publicevents if thisuser.canseegroup(e)]
         #start with the players that are in groups in the period, whether or not the group is confirmed
         players = session.query(
                 user.userid, 
@@ -1633,6 +1650,10 @@ def periodpage(logonid,periodid):
                 func.coalesce(group.iseveryone, 0) != 1,
                 ~session.query(groupassignment).filter(groupassignment.groupid == group.groupid).exists()
             ).order_by(group.groupid).all()
+        emptygroups = [g for g in emptygroups if thisuser.canseegroup(g)]
+        #People in groups that this user can't see are still listed, so that they don't look free. They go in order of name, as the order of the groups would show who is together
+        pendingplayers = sorted((p for p in players if not thisuser.canseegroup(p)), key=lambda p: (p.firstname or '', p.lastname or ''))
+        players = [p for p in players if thisuser.canseegroup(p)]
         #grab just the userids of those players to be used in the next query
         players_in_groups_query = session.query(user.userid).\
             join(groupassignment).join(group).join(period).\
@@ -1649,6 +1670,7 @@ def periodpage(logonid,periodid):
         return render_template('periodpage.html', \
                                 players=players, \
                                 emptygroups=emptygroups, \
+                                pendingplayers=pendingplayers, \
                                 unallocatedplayers=unallocatedplayers, \
                                 publicevents=publicevents, \
                                 nonplayers=nonplayers, \
@@ -2056,8 +2078,8 @@ def instrumentation(logonid,periodid):
                         raise Exception('The user requested as the conductor is not set up to be a conductor in the database.')
                 grouprequest.addhistory(session,thisuser,None,['Created the group'])
                 session.commit()
-                #send the URL for the group that was just created to the user, and send them to that page
-                url = ('/user/' + str(thisuser.logonid) + '/group/' + str(grouprequest.groupid) + '/')
+                #send the user to the group that was just created, or to their home if they can't see it yet
+                url = newgroupurl(session,thisuser,grouprequest)
                 log('Sending user to URL: %s' % url)
                 
                 flash(u'Instrumentation Accepted', 'success')

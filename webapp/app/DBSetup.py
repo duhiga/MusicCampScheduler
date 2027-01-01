@@ -109,6 +109,10 @@ class user(Base):
     def canmanagegroups(self):
         return self.isadmin == 1 or self.isschedulemanager == 1
 
+    #whether this user can see a group's details. Until a group is confirmed, only the people who can manage it can see it
+    def canseegroup(self, thisgroup):
+        return self.canmanagegroups or thisgroup.status == 'Confirmed' or thisgroup.groupname == 'absent'
+
     #whether this user can create small groups and instrumentations for a period, without the limits on group requests
     @property
     def canconduct(self):
